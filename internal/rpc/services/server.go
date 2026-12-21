@@ -15,25 +15,25 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/Joelpcm/cubel/internal/command"
+	"github.com/Joelpcm/cubel/internal/config"
+	storage "github.com/Joelpcm/cubel/internal/db"
+	"github.com/Joelpcm/cubel/internal/docker"
+	"github.com/Joelpcm/cubel/internal/events"
+	"github.com/Joelpcm/cubel/internal/metrics"
+	"github.com/Joelpcm/cubel/internal/minecraft"
+	"github.com/Joelpcm/cubel/internal/module"
+	"github.com/Joelpcm/cubel/internal/proxy"
+	"github.com/Joelpcm/cubel/pkg/files"
+	"github.com/Joelpcm/cubel/pkg/logger"
+	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
+	"github.com/Joelpcm/cubel/pkg/proto/cubel/v1/cubelv1connect"
 	"github.com/google/uuid"
-	"github.com/nickheyer/discopanel/internal/command"
-	"github.com/nickheyer/discopanel/internal/config"
-	storage "github.com/nickheyer/discopanel/internal/db"
-	"github.com/nickheyer/discopanel/internal/docker"
-	"github.com/nickheyer/discopanel/internal/events"
-	"github.com/nickheyer/discopanel/internal/metrics"
-	"github.com/nickheyer/discopanel/internal/minecraft"
-	"github.com/nickheyer/discopanel/internal/module"
-	"github.com/nickheyer/discopanel/internal/proxy"
-	"github.com/nickheyer/discopanel/pkg/files"
-	"github.com/nickheyer/discopanel/pkg/logger"
-	v1 "github.com/nickheyer/discopanel/pkg/proto/discopanel/v1"
-	"github.com/nickheyer/discopanel/pkg/proto/discopanel/v1/discopanelv1connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // Compile-time check that ServerService implements the interface
-var _ discopanelv1connect.ServerServiceHandler = (*ServerService)(nil)
+var _ cubelv1connect.ServerServiceHandler = (*ServerService)(nil)
 
 // ServerService implements the Server service
 type ServerService struct {
@@ -880,10 +880,10 @@ func (s *ServerService) UpdateServer(ctx context.Context, req *connect.Request[v
 
 	// Handle docker overrides update
 	if msg.DockerOverrides != nil {
-		// Check that labels do not start with "discopanel."
+		// Check that labels do not start with "cubel."
 		for key := range msg.DockerOverrides.Labels {
-			if strings.HasPrefix(key, "discopanel.") {
-				return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("docker label keys cannot start with 'discopanel.', namespace reserved for internal management"))
+			if strings.HasPrefix(key, "cubel.") {
+				return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("docker label keys cannot start with 'cubel.', namespace reserved for internal management"))
 			}
 		}
 
@@ -1454,7 +1454,7 @@ func (s *ServerService) UploadToMCLogs(ctx context.Context, req *connect.Request
 	// Build mclo.gs request
 	payload, _ := json.Marshal(map[string]string{
 		"content": string(content),
-		"source":  fmt.Sprintf("DiscoPanel-%s", server.Name),
+		"source":  fmt.Sprintf("Cubel-%s", server.Name),
 	})
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.mclo.gs/1/log", bytes.NewReader(payload))

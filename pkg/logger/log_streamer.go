@@ -8,10 +8,10 @@ import (
 	"sync"
 	"time"
 
+	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
-	v1 "github.com/nickheyer/discopanel/pkg/proto/discopanel/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 

@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Joelpcm/cubel/internal/config"
+	"github.com/Joelpcm/cubel/internal/db"
+	"github.com/Joelpcm/cubel/internal/rbac"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
-	"github.com/nickheyer/discopanel/internal/config"
-	"github.com/nickheyer/discopanel/internal/db"
-	"github.com/nickheyer/discopanel/internal/rbac"
 	"golang.org/x/crypto/bcrypt"
 )
 

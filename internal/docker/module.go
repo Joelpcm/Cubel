@@ -6,14 +6,14 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/Joelpcm/cubel/internal/alias"
+	"github.com/Joelpcm/cubel/internal/config"
+	models "github.com/Joelpcm/cubel/internal/db"
 	shellparse "github.com/arkady-emelyanov/go-shellparse"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/go-connections/nat"
-	"github.com/nickheyer/discopanel/internal/alias"
-	"github.com/nickheyer/discopanel/internal/config"
-	models "github.com/nickheyer/discopanel/internal/db"
 )
 
 // ModuleVolumeMount represents a volume mount from module configuration
@@ -107,11 +107,11 @@ func (c *Client) CreateModuleContainer(ctx context.Context, module *models.Modul
 		AttachStderr: true,
 		ExposedPorts: exposedPorts,
 		Labels: map[string]string{
-			"discopanel.module.id":          module.ID,
-			"discopanel.module.name":        module.Name,
-			"discopanel.module.server_id":   module.ServerID,
-			"discopanel.module.template_id": module.TemplateID,
-			"discopanel.managed":            "true",
+			"cubel.module.id":          module.ID,
+			"cubel.module.name":        module.Name,
+			"cubel.module.server_id":   module.ServerID,
+			"cubel.module.template_id": module.TemplateID,
+			"cubel.managed":            "true",
 		},
 	}
 
@@ -176,7 +176,7 @@ func (c *Client) CreateModuleContainer(ctx context.Context, module *models.Modul
 	// Create the container
 	resp, err := c.docker.ContainerCreate(
 		ctx, config, hostConfig, networkConfig, nil,
-		fmt.Sprintf("discopanel-module-%s", module.ID),
+		fmt.Sprintf("cubel-module-%s", module.ID),
 	)
 	if err != nil {
 		return "", fmt.Errorf("failed to create module container: %w", err)
@@ -189,19 +189,19 @@ func (c *Client) CreateModuleContainer(ctx context.Context, module *models.Modul
 func (c *Client) buildModuleEnv(module *models.Module, server *models.Server, aliasCtx *alias.Context) []string {
 	env := make([]string, 0)
 
-	// Add DiscoPanel context variables
+	// Add Cubel context variables
 	env = append(env,
-		fmt.Sprintf("DISCOPANEL_SERVER_ID=%s", server.ID),
-		fmt.Sprintf("DISCOPANEL_SERVER_NAME=%s", server.Name),
-		fmt.Sprintf("DISCOPANEL_SERVER_HOST=discopanel-server-%s", server.ID),
-		fmt.Sprintf("DISCOPANEL_SERVER_PORT=%d", DefaultMinecraftPort),
-		fmt.Sprintf("DISCOPANEL_MODULE_ID=%s", module.ID),
-		fmt.Sprintf("DISCOPANEL_MODULE_NAME=%s", module.Name),
+		fmt.Sprintf("CUBEL_SERVER_ID=%s", server.ID),
+		fmt.Sprintf("CUBEL_SERVER_NAME=%s", server.Name),
+		fmt.Sprintf("CUBEL_SERVER_HOST=cubel-server-%s", server.ID),
+		fmt.Sprintf("CUBEL_SERVER_PORT=%d", DefaultMinecraftPort),
+		fmt.Sprintf("CUBEL_MODULE_ID=%s", module.ID),
+		fmt.Sprintf("CUBEL_MODULE_NAME=%s", module.Name),
 	)
 
 	// Add module API token if available
 	if module.TokenPlaintext != "" {
-		env = append(env, fmt.Sprintf("DISCOPANEL_API_TOKEN=%s", module.TokenPlaintext))
+		env = append(env, fmt.Sprintf("CUBEL_API_TOKEN=%s", module.TokenPlaintext))
 	}
 
 	// Add module environment variables (frontend sends complete config with alias substitution)
@@ -273,7 +273,7 @@ func (c *Client) moduleVolumesToMounts(volumes []ModuleVolumeMount) []mount.Moun
 	return mounts
 }
 
-// GetModuleContainerIP gets the IP address of a module container on the discopanel network
+// GetModuleContainerIP gets the IP address of a module container on the cubel network
 func (c *Client) GetModuleContainerIP(ctx context.Context, containerID string) (string, error) {
 	inspect, err := c.docker.ContainerInspect(ctx, containerID)
 	if err != nil {

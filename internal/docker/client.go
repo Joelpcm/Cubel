@@ -15,6 +15,10 @@ import (
 	"sync"
 	"time"
 
+	models "github.com/Joelpcm/cubel/internal/db"
+	"github.com/Joelpcm/cubel/internal/minecraft"
+	"github.com/Joelpcm/cubel/pkg/logger"
+	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
 	"github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
@@ -23,10 +27,6 @@ import (
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/docker/go-connections/nat"
-	models "github.com/nickheyer/discopanel/internal/db"
-	"github.com/nickheyer/discopanel/internal/minecraft"
-	"github.com/nickheyer/discopanel/pkg/logger"
-	v1 "github.com/nickheyer/discopanel/pkg/proto/discopanel/v1"
 )
 
 const (
@@ -74,13 +74,13 @@ type dockerImagesCache struct {
 var dockerCache = &dockerImagesCache{}
 
 // Converts a container-internal path to a host path.
-// When DISCOPANEL_HOST_DATA_PATH is not set (running on host), it returns the path unchanged.
+// When CUBEL_HOST_DATA_PATH is not set (running on host), it returns the path unchanged.
 func TranslateToHostPath(path string) string {
-	hostDataPath := os.Getenv("DISCOPANEL_HOST_DATA_PATH")
+	hostDataPath := os.Getenv("CUBEL_HOST_DATA_PATH")
 	if hostDataPath == "" {
 		return path
 	}
-	containerDataDir := os.Getenv("DISCOPANEL_DATA_DIR")
+	containerDataDir := os.Getenv("CUBEL_DATA_DIR")
 	if containerDataDir == "" {
 		containerDataDir = "/app/data"
 	}
@@ -227,7 +227,7 @@ func NewClient(host string, log *logger.Logger, config ...ClientConfig) (*Client
 	} else {
 		// Set defaults
 		c.config = ClientConfig{
-			NetworkName: "discopanel-network",
+			NetworkName: "cubel-network",
 		}
 	}
 
@@ -431,7 +431,7 @@ func (c *Client) CreateContainer(ctx context.Context, server *models.Server, ser
 		c.log.Debug("Additional port mapping: %s (%d:%d/%s)", port.GetName(), port.GetHostPort(), port.GetContainerPort(), protocol)
 	}
 
-	// Handle path translation when DiscoPanel runs in a container
+	// Handle path translation when Cubel runs in a container
 	dataPath := TranslateToHostPath(server.DataPath)
 
 	if err := os.MkdirAll(server.DataPath, 0755); err != nil {
@@ -446,11 +446,11 @@ func (c *Client) CreateContainer(ctx context.Context, server *models.Server, ser
 		AttachStderr: true,
 		ExposedPorts: exposedPorts,
 		Labels: map[string]string{
-			"discopanel.server.id":      server.ID,
-			"discopanel.server.name":    server.Name,
-			"discopanel.server.loader":  string(server.ModLoader),
-			"discopanel.server.version": server.MCVersion,
-			"discopanel.managed":        "true",
+			"cubel.server.id":      server.ID,
+			"cubel.server.name":    server.Name,
+			"cubel.server.loader":  string(server.ModLoader),
+			"cubel.server.version": server.MCVersion,
+			"cubel.managed":        "true",
 		},
 	}
 
@@ -493,7 +493,7 @@ func (c *Client) CreateContainer(ctx context.Context, server *models.Server, ser
 
 	resp, err := c.docker.ContainerCreate(
 		ctx, config, hostConfig, networkConfig, nil,
-		fmt.Sprintf("discopanel-server-%s", server.ID),
+		fmt.Sprintf("cubel-server-%s", server.ID),
 	)
 	if err != nil {
 		return "", fmt.Errorf("failed to create container: %w", err)
@@ -823,7 +823,7 @@ func (c *Client) EnsureNetwork() error {
 		createOpts := network.CreateOptions{
 			Driver: "bridge",
 			Labels: map[string]string{
-				"discopanel.managed": "true",
+				"cubel.managed": "true",
 			},
 		}
 
@@ -836,7 +836,7 @@ func (c *Client) EnsureNetwork() error {
 	return nil
 }
 
-// Connects discopanel to its own bridge network if running as container
+// Connects cubel to its own bridge network if running as container
 // NOTE: Only really needed for bridge mode though
 func (c *Client) attachSelfToNetwork(ctx context.Context) {
 	if _, err := os.Stat("/.dockerenv"); err != nil {
@@ -864,11 +864,11 @@ func (c *Client) attachSelfToNetwork(ctx context.Context) {
 	}
 
 	if err := c.docker.NetworkConnect(ctx, c.config.NetworkName, info.ID, nil); err != nil {
-		c.log.Error("Failed to attach DiscoPanel container to network %s: %v", c.config.NetworkName, err)
+		c.log.Error("Failed to attach Cubel container to network %s: %v", c.config.NetworkName, err)
 		return
 	}
 
-	c.log.Info("Attached DiscoPanel container to network %s", c.config.NetworkName)
+	c.log.Info("Attached Cubel container to network %s", c.config.NetworkName)
 }
 
 // Builds Docker environment variables from ServerConfig struct

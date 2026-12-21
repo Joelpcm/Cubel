@@ -14,24 +14,24 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/Joelpcm/cubel/internal/config"
+	storage "github.com/Joelpcm/cubel/internal/db"
+	"github.com/Joelpcm/cubel/internal/docker"
+	"github.com/Joelpcm/cubel/internal/indexers"
+	_ "github.com/Joelpcm/cubel/internal/indexers/fuego"
+	_ "github.com/Joelpcm/cubel/internal/indexers/modrinth"
+	"github.com/Joelpcm/cubel/internal/minecraft"
+	"github.com/Joelpcm/cubel/pkg/files"
+	"github.com/Joelpcm/cubel/pkg/logger"
+	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
+	"github.com/Joelpcm/cubel/pkg/proto/cubel/v1/cubelv1connect"
+	"github.com/Joelpcm/cubel/pkg/upload"
 	"github.com/google/uuid"
-	"github.com/nickheyer/discopanel/internal/config"
-	storage "github.com/nickheyer/discopanel/internal/db"
-	"github.com/nickheyer/discopanel/internal/docker"
-	"github.com/nickheyer/discopanel/internal/indexers"
-	_ "github.com/nickheyer/discopanel/internal/indexers/fuego"
-	_ "github.com/nickheyer/discopanel/internal/indexers/modrinth"
-	"github.com/nickheyer/discopanel/internal/minecraft"
-	"github.com/nickheyer/discopanel/pkg/files"
-	"github.com/nickheyer/discopanel/pkg/logger"
-	v1 "github.com/nickheyer/discopanel/pkg/proto/discopanel/v1"
-	"github.com/nickheyer/discopanel/pkg/proto/discopanel/v1/discopanelv1connect"
-	"github.com/nickheyer/discopanel/pkg/upload"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // Compile-time check that ModpackService implements the interface
-var _ discopanelv1connect.ModpackServiceHandler = (*ModpackService)(nil)
+var _ cubelv1connect.ModpackServiceHandler = (*ModpackService)(nil)
 
 // ModpackService implements the Modpack service
 type ModpackService struct {

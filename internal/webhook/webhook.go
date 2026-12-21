@@ -14,8 +14,8 @@ import (
 	"text/template"
 	"time"
 
+	storage "github.com/Joelpcm/cubel/internal/db"
 	"github.com/google/uuid"
-	storage "github.com/nickheyer/discopanel/internal/db"
 )
 
 // Builds, signs, and delivers HTTP webhooks for server events
@@ -126,12 +126,12 @@ func deliverOnce(ctx context.Context, cfg Config, payload *Payload) Result {
 	}
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "DiscoPanel-Webhook/1.0")
-	req.Header.Set("X-DiscoPanel-Event", payload.Event)
-	req.Header.Set("X-DiscoPanel-Delivery", uuid.New().String())
+	req.Header.Set("User-Agent", "Cubel-Webhook/1.0")
+	req.Header.Set("X-Cubel-Event", payload.Event)
+	req.Header.Set("X-Cubel-Delivery", uuid.New().String())
 
 	if cfg.Secret != "" {
-		req.Header.Set("X-DiscoPanel-Signature", "sha256="+sign(body, cfg.Secret))
+		req.Header.Set("X-Cubel-Signature", "sha256="+sign(body, cfg.Secret))
 	}
 	for k, v := range cfg.Headers {
 		req.Header.Set(k, v)

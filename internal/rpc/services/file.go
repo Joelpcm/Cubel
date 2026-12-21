@@ -13,19 +13,19 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	storage "github.com/Joelpcm/cubel/internal/db"
+	"github.com/Joelpcm/cubel/internal/docker"
+	"github.com/Joelpcm/cubel/pkg/download"
+	"github.com/Joelpcm/cubel/pkg/files"
+	"github.com/Joelpcm/cubel/pkg/logger"
+	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
+	"github.com/Joelpcm/cubel/pkg/proto/cubel/v1/cubelv1connect"
+	"github.com/Joelpcm/cubel/pkg/upload"
 	"github.com/google/uuid"
-	storage "github.com/nickheyer/discopanel/internal/db"
-	"github.com/nickheyer/discopanel/internal/docker"
-	"github.com/nickheyer/discopanel/pkg/download"
-	"github.com/nickheyer/discopanel/pkg/files"
-	"github.com/nickheyer/discopanel/pkg/logger"
-	v1 "github.com/nickheyer/discopanel/pkg/proto/discopanel/v1"
-	"github.com/nickheyer/discopanel/pkg/proto/discopanel/v1/discopanelv1connect"
-	"github.com/nickheyer/discopanel/pkg/upload"
 )
 
 // Compile-time check that FileService implements the interface
-var _ discopanelv1connect.FileServiceHandler = (*FileService)(nil)
+var _ cubelv1connect.FileServiceHandler = (*FileService)(nil)
 
 // extractionOp tracks an in-progress or completed extraction.
 type extractionOp struct {

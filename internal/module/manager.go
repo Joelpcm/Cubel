@@ -7,12 +7,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickheyer/discopanel/internal/command"
-	"github.com/nickheyer/discopanel/internal/config"
-	storage "github.com/nickheyer/discopanel/internal/db"
-	"github.com/nickheyer/discopanel/internal/docker"
-	"github.com/nickheyer/discopanel/internal/proxy"
-	"github.com/nickheyer/discopanel/pkg/logger"
+	"github.com/Joelpcm/cubel/internal/command"
+	"github.com/Joelpcm/cubel/internal/config"
+	storage "github.com/Joelpcm/cubel/internal/db"
+	"github.com/Joelpcm/cubel/internal/docker"
+	"github.com/Joelpcm/cubel/internal/proxy"
+	"github.com/Joelpcm/cubel/pkg/logger"
 )
 
 // Manager handles the lifecycle of modules

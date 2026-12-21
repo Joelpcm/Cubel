@@ -7,7 +7,7 @@ import (
 	"io"
 	"strings"
 
-	storage "github.com/nickheyer/discopanel/internal/db"
+	storage "github.com/Joelpcm/cubel/internal/db"
 )
 
 // mrpackIndexFile is the metadata file at the root of a Modrinth .mrpack archive.
@@ -17,7 +17,7 @@ const mrpackIndexFile = "modrinth.index.json"
 // maxMrpackIndexSize caps how much of modrinth.index.json is read.
 const maxMrpackIndexSize = 32 << 20
 
-// mrpackIndex holds the fields of modrinth.index.json that DiscoPanel uses.
+// mrpackIndex holds the fields of modrinth.index.json that Cubel uses.
 type mrpackIndex struct {
 	FormatVersion int               `json:"formatVersion"`
 	Game          string            `json:"game"`

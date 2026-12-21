@@ -3,7 +3,7 @@ package db
 import (
 	"time"
 
-	v1 "github.com/nickheyer/discopanel/pkg/proto/discopanel/v1"
+	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
 )
 
 type ServerStatus string
@@ -89,8 +89,8 @@ type Server struct {
 	JavaVersion     string               `json:"java_version" gorm:"column:java_version"`
 	DockerImage     string               `json:"docker_image" gorm:"column:docker_image"`
 	DataPath        string               `json:"data_path" gorm:"not null;column:data_path"`
-	Detached        bool                 `json:"detached" gorm:"default:false;column:detached"`                             // Detach server container from DiscoPanel lifecycle (default: false)
-	AutoStart       bool                 `json:"auto_start" gorm:"default:false;column:auto_start"`                         // Start server when DiscoPanel starts (default: false)
+	Detached        bool                 `json:"detached" gorm:"default:false;column:detached"`                             // Detach server container from Cubel lifecycle (default: false)
+	AutoStart       bool                 `json:"auto_start" gorm:"default:false;column:auto_start"`                         // Start server when Cubel starts (default: false)
 	TPSCommand      string               `json:"tps_command" gorm:"column:tps_command"`                                     // The TPS command for this server (empty if not supported)
 	AdditionalPorts []*v1.AdditionalPort `json:"additional_ports" gorm:"column:additional_ports;serializer:json"`           // Additional port configurations
 	DockerOverrides *v1.DockerOverrides  `json:"docker_overrides" gorm:"column:docker_overrides;type:text;serializer:json"` // Docker container overrides

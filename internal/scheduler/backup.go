@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	storage "github.com/nickheyer/discopanel/internal/db"
-	"github.com/nickheyer/discopanel/pkg/files"
+	storage "github.com/Joelpcm/cubel/internal/db"
+	"github.com/Joelpcm/cubel/pkg/files"
 )
 
 // BackupTaskConfig represents configuration for backup tasks

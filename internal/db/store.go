@@ -6,10 +6,10 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/Joelpcm/cubel/internal/config"
+	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/google/uuid"
-	"github.com/nickheyer/discopanel/internal/config"
-	v1 "github.com/nickheyer/discopanel/pkg/proto/discopanel/v1"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -217,9 +217,9 @@ func (s *Store) CreateDefaultServerConfig(serverID string) *ServerConfig {
 	intPtr := func(i int) *int { return &i }
 
 	// Start with basic defaults
-	rconPassword := "discopanel_default"
+	rconPassword := "cubel_default"
 	if serverID != "" && len(serverID) >= 8 {
-		rconPassword = fmt.Sprintf("discopanel_%s", serverID[:8])
+		rconPassword = fmt.Sprintf("cubel_%s", serverID[:8])
 	}
 
 	config := &ServerConfig{

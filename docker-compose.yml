@@ -1,7 +1,7 @@
 services:
-  discopanel:
-    image: nickheyer/discopanel:latest
-    container_name: discopanel
+  cubel:
+    image: ghcr.io/joelpcm/cubel:latest
+    container_name: cubel
     restart: unless-stopped
 
     # Option 1 (RECOMENDED FOR SIMPLICITY): Use host network mode
@@ -9,14 +9,14 @@ services:
 
     # Option 2 (MORE COMPLICATED, ONLY USE IF YOU NEEDED): Use bridge mode with port mapping (default)
     #
-    # NOTE: In bridge mode, DiscoPanel automatically attaches itself to the managed Docker network
-    #       (discopanel-network) at startup so it can reach the minecraft server containers it creates.
+    # NOTE: In bridge mode, Cubel automatically attaches itself to the managed Docker network
+    #       (cubel-network) at startup so it can reach the minecraft server containers it creates.
     #
     # NOTE: Only specify minecraft server ports (25565 ... etc) for proxied minecraft servers using a hostname. 
-    #       Discopanel will automatically expose ports needed on the managed minecraft server instances. In other
-    #       words, only the discopanel web port is needed + proxy port(s).
+    #       Cubel will automatically expose ports needed on the managed minecraft server instances. In other
+    #       words, only the cubel web port is needed + proxy port(s).
     # ports:
-    #   - "8080:8080"         # DiscoPanel web interface
+    #   - "8080:8080"         # Cubel web interface
     #   - "25565:25565"       # Minecraft port/proxy-port
     #   - "25565-25665:25565-25665/tcp" # Additional ports/proxy-ports if needed
     #   - "25565-25665:25565-25665/udp" # Also map UDP for some Minecraft features
@@ -29,20 +29,20 @@ services:
       # IMPORTANT: This is where your server(s) data will be stored on the host.
       # You can set this to any path you'd like, but the path must exist AND you must use the same
       # absolute paths below for the below env vars (in the environment section at the bottom). Example:
-      # DISCOPANEL_DATA_DIR=/app/data
-      # DISCOPANEL_HOST_DATA_PATH=/opt/discopanel/data
+      # CUBEL_DATA_DIR=/app/data
+      # CUBEL_HOST_DATA_PATH=/opt/cubel/data
       # (See environment)
-      - /opt/discopanel/data:/app/data
-      - /opt/discopanel/backups:/app/backups
-      - /tmp/discopanel:/app/tmp
+      - /opt/cubel/data:/app/data
+      - /opt/cubel/backups:/app/backups
+      - /tmp/cubel:/app/tmp
       
       # Configuration file, uncomment if you are using a config file (optional, see config.example.yaml for all available options).
       #- ./config.yaml:/app/config.yaml:ro
     environment:
-      - DISCOPANEL_DATA_DIR=/app/data
+      - CUBEL_DATA_DIR=/app/data
 
       # IMPORTANT: THIS MUST BE SET TO THE SAME PATH AS THE SERVER DATA PATH IN "volumes" above
-      - DISCOPANEL_HOST_DATA_PATH=/opt/discopanel/data
+      - CUBEL_HOST_DATA_PATH=/opt/cubel/data
       - TZ=UTC
 
       # ── Authentication ──────────────────────────
@@ -50,7 +50,7 @@ services:
       # You create your first admin account on first login.
       #
       # Want to let new users sign up on their own?
-      # - DISCOPANEL_AUTH_LOCAL_ALLOW_REGISTRATION=true
+      # - CUBEL_AUTH_LOCAL_ALLOW_REGISTRATION=true
       #
       # Want single sign-on (OIDC) with Keycloak, Authelia, etc?
       # See the oidc/ folder for examples.

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	storage "github.com/nickheyer/discopanel/internal/db"
+	storage "github.com/Joelpcm/cubel/internal/db"
 )
 
 func buildMrpack(t *testing.T, files map[string]string) *zip.Reader {

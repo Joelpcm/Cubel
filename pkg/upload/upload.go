@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Joelpcm/cubel/pkg/logger"
 	"github.com/google/uuid"
-	"github.com/nickheyer/discopanel/pkg/logger"
 )
 
 var (

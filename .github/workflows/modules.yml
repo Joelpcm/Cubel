@@ -66,11 +66,11 @@ jobs:
 
           for dockerfile in docker/Dockerfile.*; do
             name=$(basename "$dockerfile" | sed 's/Dockerfile\.//')
-            if [ "$name" != "discopanel" ]; then
-              echo "Building nickheyer/discopanel-$name (linux/amd64,linux/arm64)..."
-              TAGS="--tag nickheyer/discopanel-$name:latest"
+            if [ "$name" != "cubel" ]; then
+              echo "Building ghcr.io/joelpcm/cubel-$name (linux/amd64,linux/arm64)..."
+              TAGS="--tag ghcr.io/joelpcm/cubel-$name:latest"
               if [ -n "$VERSION" ]; then
-                TAGS="$TAGS --tag nickheyer/discopanel-$name:$VERSION"
+                TAGS="$TAGS --tag ghcr.io/joelpcm/cubel-$name:$VERSION"
               fi
 
               docker buildx build \
@@ -80,7 +80,7 @@ jobs:
                 --push \
                 .
 
-              echo "Pushed nickheyer/discopanel-$name"
+              echo "Pushed ghcr.io/joelpcm/cubel-$name"
             fi
           done
 

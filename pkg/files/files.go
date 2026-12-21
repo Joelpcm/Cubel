@@ -114,7 +114,7 @@ func SanitizePathName(name string) string {
 
 	// Empty
 	if safe == "" {
-		safe = "DISCO_GENERIC"
+		safe = "CUBEL_GENERIC"
 	}
 	return safe
 }

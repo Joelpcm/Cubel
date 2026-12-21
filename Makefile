@@ -1,10 +1,10 @@
 .PHONY: dev prod clean build build-frontend run deps test fmt lint check help kill-dev image dev-docker dev-auth modules proto proto-clean proto-lint proto-format proto-breaking gen dev-docs
 
 DATA_DIR := ./data
-DOCKER_DATA_DIR := /tmp/discopanel
-DB_FILE := $(DATA_DIR)/discopanel.db
-FRONTEND_DIR := web/discopanel
-DISCOPANEL_BIN := build/discopanel
+DOCKER_DATA_DIR := /tmp/cubel
+DB_FILE := $(DATA_DIR)/cubel.db
+FRONTEND_DIR := web/cubel
+CUBEL_BIN := build/cubel
 BUF_IMAGE := bufbuild/buf:latest
 BUF_RUN := docker run --rm \
 	--volume "$(shell pwd):/workspace" \
@@ -12,8 +12,6 @@ BUF_RUN := docker run --rm \
 	--user "$(shell id -u):$(shell id -g)" \
 	--env HOME=/tmp \
 	$(BUF_IMAGE)
-
-#DISCOSUPPORT_URL := http://localhost:8911
 
 # Development mode - runs backend and frontend concurrently
 run:
@@ -23,40 +21,40 @@ run:
 	@trap 'echo "Stopping all processes..."; kill $$(jobs -p) 2>/dev/null; wait; exit' INT TERM; \
 	cd $(FRONTEND_DIR) && npm run dev & \
 	FRONTEND_PID=$$!; \
-	go run cmd/discopanel/main.go & \
+	go run cmd/cubel/main.go & \
 	BACKEND_PID=$$!; \
 	wait $$BACKEND_PID $$FRONTEND_PID
 
 restore:
 	@echo "Restoring seeded db for dev"
 	@mkdir -p $(DATA_DIR)
-	cp dev/discopanel.db data/discopanel.db || echo "No saved dev state, starting new db"
+	cp dev/cubel.db data/cubel.db || echo "No saved dev state, starting new db"
 
 dev: clean restore run
 
 # Build and run with OIDC provider (Keycloak)
 dev-auth-%: clean
 	docker compose -f oidc/$*/docker-compose.yaml down -v --remove-orphans
-	@docker run --rm -v /tmp:/tmp alpine rm -rf /tmp/discopanel
+	@docker run --rm -v /tmp:/tmp alpine rm -rf /tmp/cubel
 	@echo "Building and running with OIDC provider..."
 	docker compose -f oidc/$*/docker-compose.yaml build --no-cache
 	docker compose -f oidc/$*/docker-compose.yaml up
 
 dev-docker: clean
 	docker compose down -v --remove-orphans
-	@docker run --rm -v /tmp:/tmp alpine rm -rf /tmp/discopanel
+	@docker run --rm -v /tmp:/tmp alpine rm -rf /tmp/cubel
 	@echo "Building and running with base compose..."
 	docker compose build --no-cache
 	docker compose up
 
 dev-docs:
-	cd docs/discopanel && npm run dev
+	cd docs/cubel && npm run dev
 	
 # Production build and run
 prod: build-frontend
 	@echo "Building for production..."
 	@mkdir -p $(DATA_DIR)
-	go build -o $(DISCOPANEL_BIN) cmd/discopanel/main.go
+	go build -o $(CUBEL_BIN) cmd/cubel/main.go
 
 # Build frontend for production
 build-frontend:
@@ -66,7 +64,7 @@ build-frontend:
 # Build backend with embedded frontend
 build: build-frontend
 	@echo "Building backend with embedded frontend..."
-	go build -o $(DISCOPANEL_BIN) cmd/discopanel/main.go
+	go build -o $(CUBEL_BIN) cmd/cubel/main.go
 
 # Build and push Docker image to :dev tag
 image:
@@ -78,11 +76,11 @@ modules: gen
 	@echo "Building and pushing module images..."
 	@for dockerfile in docker/Dockerfile.*; do \
 		name=$$(basename $$dockerfile | sed 's/Dockerfile\.//'); \
-		if [ "$$name" != "discopanel" ]; then \
-			echo "Building nickheyer/discopanel-$$name:latest..."; \
-			docker build -t "nickheyer/discopanel-$$name:latest" -f "$$dockerfile" . && \
-			echo "Pushing nickheyer/discopanel-$$name:latest..." && \
-			docker push "nickheyer/discopanel-$$name:latest"; \
+		if [ "$$name" != "cubel" ]; then \
+			echo "Building ghcr.io/joelpcm/cubel-$$name:latest..."; \
+			docker build -t "ghcr.io/joelpcm/cubel-$$name:latest" -f "$$dockerfile" . && \
+			echo "Pushing ghcr.io/joelpcm/cubel-$$name:latest..." && \
+			docker push "ghcr.io/joelpcm/cubel-$$name:latest"; \
 		fi \
 	done
 	@echo "Module builds complete!"
@@ -92,13 +90,13 @@ module-%: gen
 	@if [ ! -f "docker/Dockerfile.$*" ]; then \
 		echo "Error: docker/Dockerfile.$* not found"; \
 		echo "Available modules:"; \
-		ls docker/Dockerfile.* 2>/dev/null | sed 's/docker\/Dockerfile\./  /g' | grep -v discopanel; \
+		ls docker/Dockerfile.* 2>/dev/null | sed 's/docker\/Dockerfile\./  /g' | grep -v cubel; \
 		exit 1; \
 	fi
-	@echo "Building nickheyer/discopanel-$*:latest..."
-	@docker build -t "nickheyer/discopanel-$*:latest" -f "docker/Dockerfile.$*" .
-	@echo "Pushing nickheyer/discopanel-$*:latest..."
-	@docker push "nickheyer/discopanel-$*:latest"
+	@echo "Building ghcr.io/joelpcm/cubel-$*:latest..."
+	@docker build -t "ghcr.io/joelpcm/cubel-$*:latest" -f "docker/Dockerfile.$*" .
+	@echo "Pushing ghcr.io/joelpcm/cubel-$*:latest..."
+	@docker push "ghcr.io/joelpcm/cubel-$*:latest"
 	@echo "Module $* build complete!"
 
 # Clean development data
@@ -112,13 +110,13 @@ clean:
 		echo "Removing docker data directory..."; \
 		docker run --rm -v $(DOCKER_DATA_DIR):/tmp alpine sh -c 'rm -rf /tmp/*'; \
 	fi
-	@if [ -f "$(DISCOPANEL_BIN)" ]; then \
+	@if [ -f "$(CUBEL_BIN)" ]; then \
 		echo "Removing backend binary..."; \
-		rm -f $(DISCOPANEL_BIN); \
+		rm -f $(CUBEL_BIN); \
 	fi
-	@if [ -f "discopanel.db" ]; then \
+	@if [ -f "cubel.db" ]; then \
 		echo "Removing old database file..."; \
-		rm -f discopanel.db; \
+		rm -f cubel.db; \
 	fi
 	@echo "Clean complete!"
 
@@ -127,8 +125,8 @@ kill-dev:
 	@echo "Killing orphaned development processes..."
 	@pkill -f "npm run dev" || true
 	@pkill -f "vite" || true
-	@pkill -f "go run cmd/discopanel/main.go" || true
-	@pkill -f "discopanel" || true
+	@pkill -f "go run cmd/cubel/main.go" || true
+	@pkill -f "cubel" || true
 	@echo "Cleanup complete!"
 
 # Install dependencies
@@ -170,7 +168,7 @@ proto:
 proto-clean:
 	@echo "Cleaning generated proto files..."
 	rm -rf pkg/proto
-	rm -rf web/discopanel/src/lib/proto
+	rm -rf web/cubel/src/lib/proto
 	@echo "Proto files cleaned!"
 
 proto-lint:

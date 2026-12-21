@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/nickheyer/discopanel/internal/config"
-	"github.com/nickheyer/discopanel/internal/indexers"
+	"github.com/Joelpcm/cubel/internal/config"
+	"github.com/Joelpcm/cubel/internal/indexers"
 )
 
 const (

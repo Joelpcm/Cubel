@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickheyer/discopanel/internal/auth"
-	"github.com/nickheyer/discopanel/internal/rbac"
-	"github.com/nickheyer/discopanel/pkg/logger"
-	"github.com/nickheyer/discopanel/pkg/upload"
+	"github.com/Joelpcm/cubel/internal/auth"
+	"github.com/Joelpcm/cubel/internal/rbac"
+	"github.com/Joelpcm/cubel/pkg/logger"
+	"github.com/Joelpcm/cubel/pkg/upload"
 )
 
 type uploadStreamResponse struct {

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/nickheyer/discopanel/internal/rbac"
-	"github.com/nickheyer/discopanel/pkg/logger"
-	web "github.com/nickheyer/discopanel/web/discopanel"
+	"github.com/Joelpcm/cubel/internal/rbac"
+	"github.com/Joelpcm/cubel/pkg/logger"
+	web "github.com/Joelpcm/cubel/web/cubel"
 	"gopkg.in/yaml.v3"
 )
 

@@ -5,15 +5,15 @@ import (
 	"errors"
 
 	"connectrpc.com/connect"
-	"github.com/nickheyer/discopanel/internal/config"
-	"github.com/nickheyer/discopanel/pkg/logger"
-	v1 "github.com/nickheyer/discopanel/pkg/proto/discopanel/v1"
-	"github.com/nickheyer/discopanel/pkg/proto/discopanel/v1/discopanelv1connect"
-	"github.com/nickheyer/discopanel/pkg/upload"
+	"github.com/Joelpcm/cubel/internal/config"
+	"github.com/Joelpcm/cubel/pkg/logger"
+	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
+	"github.com/Joelpcm/cubel/pkg/proto/cubel/v1/cubelv1connect"
+	"github.com/Joelpcm/cubel/pkg/upload"
 )
 
 // Compile-time check that UploadService implements the interface
-var _ discopanelv1connect.UploadServiceHandler = (*UploadService)(nil)
+var _ cubelv1connect.UploadServiceHandler = (*UploadService)(nil)
 
 // UploadService implements the Upload service
 type UploadService struct {

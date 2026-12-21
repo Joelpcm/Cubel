@@ -1,7 +1,7 @@
 package proxy
 
 import (
-	"github.com/nickheyer/discopanel/pkg/logger"
+	"github.com/Joelpcm/cubel/pkg/logger"
 )
 
 // Proxier is the interface for all proxy types (TCP, UDP, Minecraft, HTTP)

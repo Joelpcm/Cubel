@@ -7,20 +7,20 @@ import (
 	"path/filepath"
 
 	"connectrpc.com/connect"
+	storage "github.com/Joelpcm/cubel/internal/db"
+	"github.com/Joelpcm/cubel/internal/docker"
+	"github.com/Joelpcm/cubel/internal/minecraft"
+	"github.com/Joelpcm/cubel/pkg/files"
+	"github.com/Joelpcm/cubel/pkg/logger"
+	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
+	"github.com/Joelpcm/cubel/pkg/proto/cubel/v1/cubelv1connect"
+	"github.com/Joelpcm/cubel/pkg/upload"
 	"github.com/google/uuid"
-	storage "github.com/nickheyer/discopanel/internal/db"
-	"github.com/nickheyer/discopanel/internal/docker"
-	"github.com/nickheyer/discopanel/internal/minecraft"
-	"github.com/nickheyer/discopanel/pkg/files"
-	"github.com/nickheyer/discopanel/pkg/logger"
-	v1 "github.com/nickheyer/discopanel/pkg/proto/discopanel/v1"
-	"github.com/nickheyer/discopanel/pkg/proto/discopanel/v1/discopanelv1connect"
-	"github.com/nickheyer/discopanel/pkg/upload"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // Compile-time check that ModService implements the interface
-var _ discopanelv1connect.ModServiceHandler = (*ModService)(nil)
+var _ cubelv1connect.ModServiceHandler = (*ModService)(nil)
 
 // ModService implements the Mod service
 type ModService struct {

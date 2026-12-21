@@ -1,4 +1,4 @@
-module github.com/nickheyer/discopanel
+module github.com/Joelpcm/cubel
 
 go 1.24.6
 

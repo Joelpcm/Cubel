@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Joelpcm/cubel/internal/config"
+	"github.com/Joelpcm/cubel/internal/db"
+	"github.com/Joelpcm/cubel/pkg/logger"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/google/uuid"
-	"github.com/nickheyer/discopanel/internal/config"
-	"github.com/nickheyer/discopanel/internal/db"
-	"github.com/nickheyer/discopanel/pkg/logger"
 	"github.com/tidwall/gjson"
 	"golang.org/x/oauth2"
 )

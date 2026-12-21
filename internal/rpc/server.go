@@ -9,25 +9,25 @@ import (
 
 	"connectrpc.com/connect"
 	"connectrpc.com/grpcreflect"
-	"github.com/nickheyer/discopanel/internal/auth"
-	"github.com/nickheyer/discopanel/internal/command"
-	"github.com/nickheyer/discopanel/internal/config"
-	storage "github.com/nickheyer/discopanel/internal/db"
-	"github.com/nickheyer/discopanel/internal/docker"
-	"github.com/nickheyer/discopanel/internal/events"
-	"github.com/nickheyer/discopanel/internal/metrics"
-	"github.com/nickheyer/discopanel/internal/module"
-	"github.com/nickheyer/discopanel/internal/proxy"
-	"github.com/nickheyer/discopanel/internal/rbac"
-	"github.com/nickheyer/discopanel/internal/rpc/handlers"
-	"github.com/nickheyer/discopanel/internal/rpc/services"
-	"github.com/nickheyer/discopanel/internal/scheduler"
-	"github.com/nickheyer/discopanel/internal/ws"
-	"github.com/nickheyer/discopanel/pkg/download"
-	"github.com/nickheyer/discopanel/pkg/logger"
-	"github.com/nickheyer/discopanel/pkg/proto/discopanel/v1/discopanelv1connect"
-	"github.com/nickheyer/discopanel/pkg/upload"
-	web "github.com/nickheyer/discopanel/web/discopanel"
+	"github.com/Joelpcm/cubel/internal/auth"
+	"github.com/Joelpcm/cubel/internal/command"
+	"github.com/Joelpcm/cubel/internal/config"
+	storage "github.com/Joelpcm/cubel/internal/db"
+	"github.com/Joelpcm/cubel/internal/docker"
+	"github.com/Joelpcm/cubel/internal/events"
+	"github.com/Joelpcm/cubel/internal/metrics"
+	"github.com/Joelpcm/cubel/internal/module"
+	"github.com/Joelpcm/cubel/internal/proxy"
+	"github.com/Joelpcm/cubel/internal/rbac"
+	"github.com/Joelpcm/cubel/internal/rpc/handlers"
+	"github.com/Joelpcm/cubel/internal/rpc/services"
+	"github.com/Joelpcm/cubel/internal/scheduler"
+	"github.com/Joelpcm/cubel/internal/ws"
+	"github.com/Joelpcm/cubel/pkg/download"
+	"github.com/Joelpcm/cubel/pkg/logger"
+	"github.com/Joelpcm/cubel/pkg/proto/cubel/v1/cubelv1connect"
+	"github.com/Joelpcm/cubel/pkg/upload"
+	web "github.com/Joelpcm/cubel/web/cubel"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
 	"google.golang.org/protobuf/proto"
@@ -144,20 +144,20 @@ func (s *Server) setupHandler() {
 
 	// Add reflection for gRPC clients
 	reflector := grpcreflect.NewStaticReflector(
-		discopanelv1connect.AuthServiceName,
-		discopanelv1connect.ConfigServiceName,
-		discopanelv1connect.FileServiceName,
-		discopanelv1connect.MinecraftServiceName,
-		discopanelv1connect.ModServiceName,
-		discopanelv1connect.ModpackServiceName,
-		discopanelv1connect.ModuleServiceName,
-		discopanelv1connect.ProxyServiceName,
-		discopanelv1connect.RoleServiceName,
-		discopanelv1connect.ServerServiceName,
-		discopanelv1connect.SupportServiceName,
-		discopanelv1connect.TaskServiceName,
-		discopanelv1connect.UploadServiceName,
-		discopanelv1connect.UserServiceName,
+		cubelv1connect.AuthServiceName,
+		cubelv1connect.ConfigServiceName,
+		cubelv1connect.FileServiceName,
+		cubelv1connect.MinecraftServiceName,
+		cubelv1connect.ModServiceName,
+		cubelv1connect.ModpackServiceName,
+		cubelv1connect.ModuleServiceName,
+		cubelv1connect.ProxyServiceName,
+		cubelv1connect.RoleServiceName,
+		cubelv1connect.ServerServiceName,
+		cubelv1connect.SupportServiceName,
+		cubelv1connect.TaskServiceName,
+		cubelv1connect.UploadServiceName,
+		cubelv1connect.UserServiceName,
 	)
 	mux.Handle(grpcreflect.NewHandlerV1(reflector))
 	mux.Handle(grpcreflect.NewHandlerV1Alpha(reflector))
@@ -206,46 +206,46 @@ func (s *Server) registerServices(mux *http.ServeMux, opts []connect.HandlerOpti
 	uploadService := services.NewUploadService(s.uploadManager, s.config, s.log)
 
 	// Register service handlers
-	authPath, authHandler := discopanelv1connect.NewAuthServiceHandler(authService, opts...)
+	authPath, authHandler := cubelv1connect.NewAuthServiceHandler(authService, opts...)
 	mux.Handle(authPath, authHandler)
 
-	configPath, configHandler := discopanelv1connect.NewConfigServiceHandler(configService, opts...)
+	configPath, configHandler := cubelv1connect.NewConfigServiceHandler(configService, opts...)
 	mux.Handle(configPath, configHandler)
 
-	filePath, fileHandler := discopanelv1connect.NewFileServiceHandler(fileService, opts...)
+	filePath, fileHandler := cubelv1connect.NewFileServiceHandler(fileService, opts...)
 	mux.Handle(filePath, fileHandler)
 
-	minecraftPath, minecraftHandler := discopanelv1connect.NewMinecraftServiceHandler(minecraftService, opts...)
+	minecraftPath, minecraftHandler := cubelv1connect.NewMinecraftServiceHandler(minecraftService, opts...)
 	mux.Handle(minecraftPath, minecraftHandler)
 
-	modPath, modHandler := discopanelv1connect.NewModServiceHandler(modService, opts...)
+	modPath, modHandler := cubelv1connect.NewModServiceHandler(modService, opts...)
 	mux.Handle(modPath, modHandler)
 
-	modpackPath, modpackHandler := discopanelv1connect.NewModpackServiceHandler(modpackService, opts...)
+	modpackPath, modpackHandler := cubelv1connect.NewModpackServiceHandler(modpackService, opts...)
 	mux.Handle(modpackPath, modpackHandler)
 
-	proxyPath, proxyHandler := discopanelv1connect.NewProxyServiceHandler(proxyService, opts...)
+	proxyPath, proxyHandler := cubelv1connect.NewProxyServiceHandler(proxyService, opts...)
 	mux.Handle(proxyPath, proxyHandler)
 
-	serverPath, serverHandler := discopanelv1connect.NewServerServiceHandler(serverService, opts...)
+	serverPath, serverHandler := cubelv1connect.NewServerServiceHandler(serverService, opts...)
 	mux.Handle(serverPath, serverHandler)
 
-	supportPath, supportHandler := discopanelv1connect.NewSupportServiceHandler(supportService, opts...)
+	supportPath, supportHandler := cubelv1connect.NewSupportServiceHandler(supportService, opts...)
 	mux.Handle(supportPath, supportHandler)
 
-	taskPath, taskHandler := discopanelv1connect.NewTaskServiceHandler(taskService, opts...)
+	taskPath, taskHandler := cubelv1connect.NewTaskServiceHandler(taskService, opts...)
 	mux.Handle(taskPath, taskHandler)
 
-	userPath, userHandler := discopanelv1connect.NewUserServiceHandler(userService, opts...)
+	userPath, userHandler := cubelv1connect.NewUserServiceHandler(userService, opts...)
 	mux.Handle(userPath, userHandler)
 
-	rolePath, roleHandler := discopanelv1connect.NewRoleServiceHandler(roleService, opts...)
+	rolePath, roleHandler := cubelv1connect.NewRoleServiceHandler(roleService, opts...)
 	mux.Handle(rolePath, roleHandler)
 
-	modulePath, moduleHandler := discopanelv1connect.NewModuleServiceHandler(moduleService, opts...)
+	modulePath, moduleHandler := cubelv1connect.NewModuleServiceHandler(moduleService, opts...)
 	mux.Handle(modulePath, moduleHandler)
 
-	uploadPath, uploadHandler := discopanelv1connect.NewUploadServiceHandler(uploadService, opts...)
+	uploadPath, uploadHandler := cubelv1connect.NewUploadServiceHandler(uploadService, opts...)
 	mux.Handle(uploadPath, uploadHandler)
 }
 
@@ -318,15 +318,15 @@ func (s *Server) authInterceptor() connect.UnaryInterceptorFunc {
 
 // pollingProcedures lists endpoints that are called frequently and should be excluded from logging.
 var pollingProcedures = []string{
-	"/discopanel.v1.AuthService/GetAuthStatus",
-	"/discopanel.v1.ServerService/ListServers",
-	"/discopanel.v1.ServerService/GetServer",
-	"/discopanel.v1.ServerService/GetServerLogs",
-	"/discopanel.v1.ProxyService/GetProxyStatus",
-	"/discopanel.v1.SupportService/GetApplicationLogs",
-	"/discopanel.v1.UploadService/UploadChunk",
-	"/discopanel.v1.UploadService/GetUploadStatus",
-	"/discopanel.v1.FileService/GetExtractionStatus",
+	"/cubel.v1.AuthService/GetAuthStatus",
+	"/cubel.v1.ServerService/ListServers",
+	"/cubel.v1.ServerService/GetServer",
+	"/cubel.v1.ServerService/GetServerLogs",
+	"/cubel.v1.ProxyService/GetProxyStatus",
+	"/cubel.v1.SupportService/GetApplicationLogs",
+	"/cubel.v1.UploadService/UploadChunk",
+	"/cubel.v1.UploadService/GetUploadStatus",
+	"/cubel.v1.FileService/GetExtractionStatus",
 }
 
 // Checks if a procedure is a polling endpoint or high-frequency endpoint
@@ -398,7 +398,7 @@ func (s *Server) createFrontendHandler(fs http.FileSystem) http.HandlerFunc {
 func isConnectPath(path string) bool {
 	// Connect paths start with service names
 	connectPrefixes := []string{
-		"/discopanel.v1.",
+		"/cubel.v1.",
 		"/grpc.reflection.",
 		"/connect.",
 	}

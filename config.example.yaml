@@ -1,5 +1,5 @@
-# DiscoPanel Configuration File
-# This file contains all configuration options for DiscoPanel
+# Cubel Configuration File
+# This file contains all configuration options for Cubel
 # 
 # These can all be set via env, like we do in our docker compose example(s). For example:
 # 
@@ -8,20 +8,20 @@
 #
 # - is the same as -
 #
-# DISCOPANEL_SERVER_PORT="8080"
+# CUBEL_SERVER_PORT="8080"
 
-# Server configuration for the DiscoPanel application itself
+# Server configuration for the Cubel application itself
 server:
   port: "8080"
   host: "0.0.0.0"
   read_timeout: 15
   write_timeout: 15
   idle_timeout: 60
-  user_agent: "DiscoPanel/1.0 (github.com/nickheyer/discopanel)"
+  user_agent: "Cubel/1.0 (self-hosted Minecraft server panel)"
 
 # Database configuration
 database:
-  path: "./data/discopanel.db"
+  path: "./data/cubel.db"
   max_connections: 25
   max_idle_conns: 5
   conn_max_lifetime: 300
@@ -30,7 +30,7 @@ database:
 docker:
   host: "unix:///var/run/docker.sock"
   version: ""
-  network_name: "discopanel-network"
+  network_name: "cubel-network"
   registry_url: ""
   sync_interval: 5  # Seconds between docker state sync
   # Can be configure like labels: {"your.label.key": "your_label_value", "other.label.key": "other_label_value"}
@@ -53,7 +53,7 @@ auth:
   anonymous_access: false  # Allow unauthenticated access
   jwt_secret: ""  # Leave empty to auto-generate
 
-  # Local authentication (login via discopanel web ui)
+  # Local authentication (login via cubel web ui)
   local:
     enabled: true  # Enable local
     allow_registration: false  # Allow new users to register themselves via login
@@ -61,13 +61,13 @@ auth:
   # OIDC authentication (login via OIDC-compliant provider, ie: keycloak, authelia, authentik, etc.)
   oidc:
     enabled: false
-    issuer_uri: ""  # OIDC Provider url (ie: http://authelia.local:9091, http://localhost:8180/realms/discopanel, etc.)
-    client_id: ""  # Client ID registered with your OIDC (like "discopanel")
+    issuer_uri: ""  # OIDC Provider url (ie: http://authelia.local:9091, http://localhost:8180/realms/cubel, etc.)
+    client_id: ""  # Client ID registered with your OIDC (like "cubel")
     client_secret: ""  # Client secret registered with your OIDC
     redirect_url: ""  # Where OIDC sends users after login (ie: "http://localhost:8080/api/v1/auth/oidc/callback")
     scopes: ["openid", "profile", "email"]
     role_claim: "groups"  # The token claim that contains the user's groups (usually "groups")
-    role_mapping: {}  # Mapping to groups if they arent the same name as discopanels (ie: {"my-admins": "admin", "my-users": "user"})
+    role_mapping: {}  # Mapping to groups if they arent the same name as cubels (ie: {"my-admins": "admin", "my-users": "user"})
     skip_tls_verify: false  # Skip TLS certificate verification (for self-signed certs)
 
 # Upload configuration
@@ -295,7 +295,7 @@ minecraft:
 # Logging configuration
 logging:
   enabled: true
-  file_path: "./data/discopanel.log"
+  file_path: "./data/cubel.log"
   max_size: 10
   max_backups: 5
   max_age: 30

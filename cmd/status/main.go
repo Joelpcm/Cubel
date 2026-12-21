@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	v1 "github.com/nickheyer/discopanel/pkg/proto/discopanel/v1"
-	"github.com/nickheyer/discopanel/pkg/proto/discopanel/v1/discopanelv1connect"
+	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
+	"github.com/Joelpcm/cubel/pkg/proto/cubel/v1/cubelv1connect"
 )
 
 // Template functions for arithmetic operations
@@ -33,13 +33,13 @@ var templateFuncs = template.FuncMap{
 var templateFS embed.FS
 
 func main() {
-	serverID := os.Getenv("DISCOPANEL_SERVER_ID")
+	serverID := os.Getenv("CUBEL_SERVER_ID")
 	if serverID == "" {
-		fmt.Fprintln(os.Stderr, "DISCOPANEL_SERVER_ID required")
+		fmt.Fprintln(os.Stderr, "CUBEL_SERVER_ID required")
 		os.Exit(1)
 	}
 
-	apiURL := env("DISCOPANEL_URL", "http://host.docker.internal:8080")
+	apiURL := env("CUBEL_URL", "http://host.docker.internal:8080")
 	port := envInt("PORT", 8181)
 	poll := envDuration("POLL_INTERVAL", 10*time.Second)
 
@@ -51,20 +51,20 @@ func main() {
 		os.Exit(1)
 	}
 
-	apiToken := os.Getenv("DISCOPANEL_API_TOKEN")
+	apiToken := os.Getenv("CUBEL_API_TOKEN")
 	httpClient := &http.Client{Timeout: 30 * time.Second}
 
 	var clientOpts []connect.ClientOption
 	if apiToken != "" {
-		fmt.Println("Using DISCOPANEL_API_TOKEN for authentication")
+		fmt.Println("Using CUBEL_API_TOKEN for authentication")
 		clientOpts = append(clientOpts, connect.WithInterceptors(authInterceptor(apiToken)))
 	}
 
 	p := &panel{
-		serverClient:    discopanelv1connect.NewServerServiceClient(httpClient, apiURL, clientOpts...),
-		minecraftClient: discopanelv1connect.NewMinecraftServiceClient(httpClient, apiURL, clientOpts...),
-		configClient:    discopanelv1connect.NewConfigServiceClient(httpClient, apiURL, clientOpts...),
-		modpackClient:   discopanelv1connect.NewModpackServiceClient(httpClient, apiURL, clientOpts...),
+		serverClient:    cubelv1connect.NewServerServiceClient(httpClient, apiURL, clientOpts...),
+		minecraftClient: cubelv1connect.NewMinecraftServiceClient(httpClient, apiURL, clientOpts...),
+		configClient:    cubelv1connect.NewConfigServiceClient(httpClient, apiURL, clientOpts...),
+		modpackClient:   cubelv1connect.NewModpackServiceClient(httpClient, apiURL, clientOpts...),
 		serverID:        serverID,
 		poll:            poll,
 		tmpl:            tmpl,
@@ -85,10 +85,10 @@ func main() {
 }
 
 type panel struct {
-	serverClient    discopanelv1connect.ServerServiceClient
-	minecraftClient discopanelv1connect.MinecraftServiceClient
-	configClient    discopanelv1connect.ConfigServiceClient
-	modpackClient   discopanelv1connect.ModpackServiceClient
+	serverClient    cubelv1connect.ServerServiceClient
+	minecraftClient cubelv1connect.MinecraftServiceClient
+	configClient    cubelv1connect.ConfigServiceClient
+	modpackClient   cubelv1connect.ModpackServiceClient
 	serverID        string
 	poll            time.Duration
 	tmpl            *template.Template

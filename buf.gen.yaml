@@ -1,12 +1,12 @@
 version: v2
 plugins:
   - remote: buf.build/community/sudorandom-connect-openapi:v0.21.3
-    out: web/discopanel/static
+    out: web/cubel/static
     opt:
       - path=schemav1.yaml
 
   - remote: buf.build/community/sudorandom-connect-openapi:v0.21.3
-    out: docs/discopanel/public
+    out: docs/cubel/public
     opt:
       - path=schemav1.yaml
 
@@ -24,7 +24,7 @@ plugins:
 
   # Generate TypeScript
   - remote: buf.build/bufbuild/es
-    out: web/discopanel/src/lib/proto
+    out: web/cubel/src/lib/proto
     opt:
       - target=ts
       - import_extension=none

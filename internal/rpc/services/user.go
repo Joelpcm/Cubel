@@ -5,15 +5,15 @@ import (
 	"errors"
 
 	"connectrpc.com/connect"
-	"github.com/nickheyer/discopanel/internal/auth"
-	storage "github.com/nickheyer/discopanel/internal/db"
-	"github.com/nickheyer/discopanel/pkg/logger"
-	v1 "github.com/nickheyer/discopanel/pkg/proto/discopanel/v1"
-	"github.com/nickheyer/discopanel/pkg/proto/discopanel/v1/discopanelv1connect"
+	"github.com/Joelpcm/cubel/internal/auth"
+	storage "github.com/Joelpcm/cubel/internal/db"
+	"github.com/Joelpcm/cubel/pkg/logger"
+	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
+	"github.com/Joelpcm/cubel/pkg/proto/cubel/v1/cubelv1connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-var _ discopanelv1connect.UserServiceHandler = (*UserService)(nil)
+var _ cubelv1connect.UserServiceHandler = (*UserService)(nil)
 
 type UserService struct {
 	store       *storage.Store

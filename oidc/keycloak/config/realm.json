@@ -1,5 +1,5 @@
 {
-  "realm": "discopanel",
+  "realm": "cubel",
   "enabled": true,
   "registrationAllowed": false,
   "resetPasswordAllowed": true,
@@ -10,11 +10,11 @@
     "realm": [
       {
         "name": "admin",
-        "description": "DiscoPanel administrator"
+        "description": "Cubel administrator"
       },
       {
         "name": "user",
-        "description": "DiscoPanel user"
+        "description": "Cubel user"
       }
     ]
   },
@@ -31,11 +31,11 @@
   "defaultGroups": ["user"],
   "clients": [
     {
-      "clientId": "discopanel",
+      "clientId": "cubel",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
-      "secret": "discopanel-dev-secret",
+      "secret": "cubel-dev-secret",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
@@ -89,9 +89,9 @@
     {
       "username": "admin",
       "enabled": true,
-      "email": "admin@discopanel.local",
+      "email": "admin@cubel.local",
       "emailVerified": true,
-      "firstName": "Disco",
+      "firstName": "Cubel",
       "lastName": "Admin",
       "credentials": [
         {

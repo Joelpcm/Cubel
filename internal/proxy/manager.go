@@ -7,10 +7,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Joelpcm/cubel/internal/config"
+	db "github.com/Joelpcm/cubel/internal/db"
+	"github.com/Joelpcm/cubel/pkg/logger"
 	"github.com/docker/docker/client"
-	"github.com/nickheyer/discopanel/internal/config"
-	db "github.com/nickheyer/discopanel/internal/db"
-	"github.com/nickheyer/discopanel/pkg/logger"
 )
 
 // Manager handles the lifecycle of the proxy and manages routes

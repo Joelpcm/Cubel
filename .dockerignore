@@ -5,11 +5,11 @@
 .vscode/
 build/
 backups/
-discopanel
-!cmd/discopanel
-web/discopanel/build/
-web/discopanel/node_modules/
-web/discopanel/.svelte-kit/
+cubel
+!cmd/cubel
+web/cubel/build/
+web/cubel/node_modules/
+web/cubel/.svelte-kit/
 data/
 tmp/
 sandbox/

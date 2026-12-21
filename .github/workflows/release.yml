@@ -1,4 +1,4 @@
-name: DiscoPanel Releaser
+name: Cubel Releaser
 
 on:
   push:
@@ -33,14 +33,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: proto-ts
-          path: web/discopanel/src/lib/proto
+          path: web/cubel/src/lib/proto
           retention-days: 1
   
       - name: Upload generated oapi schema
         uses: actions/upload-artifact@v4
         with:
           name: api-schema-yaml
-          path: web/discopanel/static/schemav1.yaml
+          path: web/cubel/static/schemav1.yaml
           retention-days: 1
 
   build-frontend:
@@ -57,36 +57,36 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: proto-ts
-          path: web/discopanel/src/lib/proto
+          path: web/cubel/src/lib/proto
 
       - name: Download generated oapi schema
         uses: actions/download-artifact@v4
         with:
           name: api-schema-yaml
-          path: web/discopanel/static
+          path: web/cubel/static
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: web/discopanel/package-lock.json
+          cache-dependency-path: web/cubel/package-lock.json
 
       - name: Install frontend dependencies
         run: |
-          cd web/discopanel
+          cd web/cubel
           npm ci
 
       - name: Build frontend
         run: |
-          cd web/discopanel
+          cd web/cubel
           APP_VERSION=${{ github.ref_name }} npm run build
 
       - name: Upload frontend build
         uses: actions/upload-artifact@v4
         with:
           name: frontend-build
-          path: web/discopanel/build
+          path: web/cubel/build
           retention-days: 1
 
   build-binaries:
@@ -152,7 +152,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: frontend-build
-          path: web/discopanel/build
+          path: web/cubel/build
 
       - name: Build binary
         env:
@@ -161,25 +161,25 @@ jobs:
           CC: ${{ matrix.cc || '' }}
           CXX: ${{ matrix.cxx || '' }}
         run: |
-          go build -o discopanel-${{ matrix.suffix }} ./cmd/discopanel
+          go build -o cubel-${{ matrix.suffix }} ./cmd/cubel
 
       - name: Compress binary (non-Windows)
         if: matrix.goos != 'windows'
         run: |
-          tar -czf discopanel-${{ matrix.suffix }}.tar.gz discopanel-${{ matrix.suffix }}
+          tar -czf cubel-${{ matrix.suffix }}.tar.gz cubel-${{ matrix.suffix }}
 
       - name: Compress binary (Windows)
         if: matrix.goos == 'windows'
         run: |
-          zip discopanel-${{ matrix.suffix }}.zip discopanel-${{ matrix.suffix }}
+          zip cubel-${{ matrix.suffix }}.zip cubel-${{ matrix.suffix }}
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: binary-${{ matrix.suffix }}
           path: |
-            discopanel-${{ matrix.suffix }}.tar.gz
-            discopanel-${{ matrix.suffix }}.zip
+            cubel-${{ matrix.suffix }}.tar.gz
+            cubel-${{ matrix.suffix }}.zip
           if-no-files-found: error
           retention-days: 1
 
@@ -209,7 +209,7 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: |
-            nickheyer/discopanel
+            ghcr.io/joelpcm/cubel
           tags: |
             type=ref,event=tag
             type=semver,pattern={{version}}
@@ -222,7 +222,7 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: |
-            nickheyer/discopanel
+            ghcr.io/joelpcm/cubel
           tags: |
             type=ref,event=tag
             type=raw,value=dev
@@ -233,7 +233,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: docker/Dockerfile.discopanel
+          file: docker/Dockerfile.cubel
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags || steps.meta-dev.outputs.tags }}
@@ -289,7 +289,7 @@ jobs:
         uses: softprops/action-gh-release@v1
         with:
           tag_name: ${{ github.ref_name }}
-          name: DiscoPanel ${{ github.ref_name }}
+          name: Cubel ${{ github.ref_name }}
           body_path: RELEASE_NOTES.md
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
@@ -315,8 +315,8 @@ jobs:
           curl -H "Content-Type: application/json" \
             -d '{
               "embeds": [{
-                "title": "DiscoPanel '"${VERSION}"' Released!",
-                "description": "A new version of DiscoPanel has been released.",
+                "title": "Cubel '"${VERSION}"' Released!",
+                "description": "A new version of Cubel has been released.",
                 "url": "'"${RELEASE_URL}"'",
                 "color": 5814783,
                 "image": {
@@ -335,12 +335,12 @@ jobs:
                   },
                   {
                     "name": "Docker Hub",
-                    "value": "[View Images](https://hub.docker.com/r/nickheyer/discopanel)",
+                    "value": "[View Images](https://github.com/Joelpcm/cubel/pkgs/container/cubel)",
                     "inline": true
                   }
                 ],
                 "footer": {
-                  "text": "DiscoPanel Release"
+                  "text": "Cubel Release"
                 },
                 "timestamp": "'"$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"'"
               }]

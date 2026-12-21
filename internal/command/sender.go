@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/nickheyer/discopanel/internal/config"
-	storage "github.com/nickheyer/discopanel/internal/db"
-	"github.com/nickheyer/discopanel/internal/proxy"
-	rcon "github.com/nickheyer/discopanel/internal/rcon"
+	"github.com/Joelpcm/cubel/internal/config"
+	storage "github.com/Joelpcm/cubel/internal/db"
+	"github.com/Joelpcm/cubel/internal/proxy"
+	rcon "github.com/Joelpcm/cubel/internal/rcon"
 )
 
 type DockerExecutor interface {

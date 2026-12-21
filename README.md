@@ -1,20 +1,20 @@
-# DiscoPanel
+# Cubel
 
 <div align="center">
-  <img src="web/discopanel/static/g1_256x256.png" alt="DiscoPanel" width="128" height="128" />
+  <img src="web/cubel/static/g1_256x256.png" alt="Cubel" width="128" height="128" />
   
   **The Minecraft server manager that works**
   
-  [Website](https://discopanel.app) • [Gallery](https://discopanel.app#gallery) • [Discord](https://discord.gg/6Z9yKTbsrP) • [Docker Hub](https://hub.docker.com/r/nickheyer/discopanel)
+  [Website](https://cubel.app) • [Gallery](https://cubel.app#gallery) • [Discord](https://discord.gg/6Z9yKTbsrP) • [Docker Hub](https://github.com/Joelpcm/cubel/pkgs/container/cubel)
 </div>
 
 ---
 
 ## What is this?
 
-DiscoPanel is a web-based Minecraft server + proxy + modpack manager. Built by someone who was tired of bloated control panels that require a PhD to operate and still manage to break at the worst possible moment.
+Cubel is a web-based Minecraft server + proxy + modpack manager. Built by someone who was tired of bloated control panels that require a PhD to operate and still manage to break at the worst possible moment.
 
-## Why DiscoPanel?
+## Why Cubel?
 
 Because managing Minecraft servers shouldn't be difficult:
 
@@ -24,7 +24,7 @@ Because managing Minecraft servers shouldn't be difficult:
 - **Modpack Support** - Native CurseForge integration that actually downloads the mods/modpacks you tell it to
 - **Web UI** - Clean interface that doesn't look like it crawled out of 2003
 - **Auto-everything** - Auto-start, auto-stop, auto-pause. Set it and forget it
-- **Easily extensible** - With a proto-based API (see proto/discopanel/v1), you can easily generate an api client within your own project
+- **Easily extensible** - With a proto-based API (see proto/cubel/v1), you can easily generate an api client within your own project
 
 ## Quick Start
 
@@ -35,20 +35,20 @@ Because managing Minecraft servers shouldn't be difficult:
 # 2. NodeJs + npm (for building front end)
 
 # Clone it
-git clone https://github.com/nickheyer/discopanel
-cd discopanel
+git clone https://github.com/Joelpcm/cubel
+cd cubel
 
 # Generate the rpc/api code for server/client using buf in docker
 docker run --rm -v "$(pwd):/workspace" -w /workspace -u "$(id -u):$(id -g)" bufbuild/buf:latest generate
 
 # Get npm deps and build frontend first
-cd web/discopanel && npm install && npm run build && cd ../..
+cd web/cubel && npm install && npm run build && cd ../..
 
 # Build backend and embed front end
-go build -o discopanel cmd/discopanel/main.go
+go build -o cubel cmd/cubel/main.go
 
 # Run it
-./discopanel
+./cubel
 
 # Open it
 # http://localhost:8080
@@ -61,7 +61,7 @@ go build -o discopanel cmd/discopanel/main.go
 ```bash
 
 docker run -d \
-  --name discopanel \
+  --name cubel \
   --restart unless-stopped \
   --network host \
   -v /var/run/docker.sock:/var/run/docker.sock \
@@ -69,10 +69,10 @@ docker run -d \
   -v ./backups:/app/backups \
   -v ./tmp:/app/tmp \
   -v ./config.yaml:/app/config.yaml:ro \
-  -e DISCOPANEL_DATA_DIR=/app/data \
-  -e DISCOPANEL_HOST_DATA_PATH="$(pwd)/data" \
+  -e CUBEL_DATA_DIR=/app/data \
+  -e CUBEL_HOST_DATA_PATH="$(pwd)/data" \
   -e TZ=UTC \
-  nickheyer/discopanel:latest
+  ghcr.io/joelpcm/cubel:latest
 ```
 
 ## Docker Compose (Recommended)
@@ -80,9 +80,9 @@ docker run -d \
 ```yaml
 
 services:
-  discopanel:
-    image: nickheyer/discopanel:latest
-    container_name: discopanel
+  cubel:
+    image: ghcr.io/joelpcm/cubel:latest
+    container_name: cubel
     restart: unless-stopped
 
     # Option 1 (RECOMENDED FOR SIMPLICITY): Use host network mode
@@ -91,10 +91,10 @@ services:
     # Option 2 (MORE COMPLICATED, ONLY USE IF YOU NEEDED): Use bridge mode with port mapping (default)
     #
     # NOTE: Only specify minecraft server ports (25565 ... etc) for proxied minecraft servers using a hostname. 
-    #       Discopanel will automatically expose ports needed on the managed minecraft server instances. In other
-    #       words, only the discopanel web port is needed + proxy port(s).
+    #       Cubel will automatically expose ports needed on the managed minecraft server instances. In other
+    #       words, only the cubel web port is needed + proxy port(s).
     # ports:
-    #   - "8080:8080"         # DiscoPanel web interface
+    #   - "8080:8080"         # Cubel web interface
     #   - "25565:25565"       # Minecraft port/proxy-port
     #   - "25565-25665:25565-25665/tcp" # Additional ports/proxy-ports if needed
     #   - "25565-25665:25565-25665/udp" # Also map UDP for some Minecraft features
@@ -107,8 +107,8 @@ services:
       # IMPORTANT: This is where your server(s) data will be stored on the host.
       # You can set this to any path you'd like, but the path must exist AND you must use the same
       # absolute paths below for the below env vars (in the environment section at the bottom). Example:
-      # DISCOPANEL_DATA_DIR=/app/data
-      # DISCOPANEL_HOST_DATA_PATH=/home/user/data
+      # CUBEL_DATA_DIR=/app/data
+      # CUBEL_HOST_DATA_PATH=/home/user/data
       # (See environment)
       - /home/user/data:/app/data
 
@@ -118,10 +118,10 @@ services:
       # Configuration file, uncomment if you are using a config file (optional, see config.example.yaml for all available options).
       #- ./config.yaml:/app/config.yaml:ro
     environment:
-      - DISCOPANEL_DATA_DIR=/app/data
+      - CUBEL_DATA_DIR=/app/data
 
       # IMPORTANT: THIS MUST BE SET TO THE SAME PATH AS THE SERVER DATA PATH IN "volumes" above
-      - DISCOPANEL_HOST_DATA_PATH=/home/user/data
+      - CUBEL_HOST_DATA_PATH=/home/user/data
       - TZ=UTC
 
     # DONT FORGET THIS
@@ -174,12 +174,12 @@ services:
 
 ## FAQ
 
-#### Please look here if you have any issues with running Discopanel or Minecraft servers through Discopanel.
+#### Please look here if you have any issues with running Cubel or Minecraft servers through Cubel.
 <details>
   <summary>
     Failed to start server: [failed_precondition] server container not created or 'ERROR: Failed to create container: failed to create container: Error response from daemon: invalid mount config for type "bind": bind source path does not exist:'
   </summary>
-  This is usually due to a permissions issue. Discopanel runs minecraft server containers as PUID:GID 1000:1000 by default so if that user or group does not have access to the directory that Discopanel is installed in, then that will cause this issue. Using `ls -a` to show permissions on files and directories, `chown` to change ownership of files and directories and `chmod` to change the permissions of files and directories will be very helpful for troubleshooting and solving the issue on a Linux host.
+  This is usually due to a permissions issue. Cubel runs minecraft server containers as PUID:GID 1000:1000 by default so if that user or group does not have access to the directory that Cubel is installed in, then that will cause this issue. Using `ls -a` to show permissions on files and directories, `chown` to change ownership of files and directories and `chmod` to change the permissions of files and directories will be very helpful for troubleshooting and solving the issue on a Linux host.
 </details>
 
 <details>
@@ -191,7 +191,7 @@ services:
 
 ## Configuration
 
-DiscoPanel uses a `config.yaml` file. Here's what matters:
+Cubel uses a `config.yaml` file. Here's what matters:
 
 ```yaml
 storage:
@@ -204,7 +204,7 @@ proxy:
   listen_ports: [25565]
 ```
 
->> NOTE: There are a metric ton worth of configurable settings for your DiscoPanel and the servers it hosts, they can all be setup here ahead of time
+>> NOTE: There are a metric ton worth of configurable settings for your Cubel and the servers it hosts, they can all be setup here ahead of time
 
 ## Requirements
 
@@ -214,23 +214,23 @@ proxy:
 
 ## API
 
-DiscoPanel has a full REST API if you're into that sort of thing:
+Cubel has a full REST API if you're into that sort of thing:
 
 ```bash
 # List servers
-curl http://localhost:8080//discopanel.v1.ServerService/ListServers
+curl http://localhost:8080//cubel.v1.ServerService/ListServers
 
 # Create a server
-curl -X POST http://localhost:8080/discopanel.v1.ServerService/CreateServers \
+curl -X POST http://localhost:8080/cubel.v1.ServerService/CreateServers \
   -H "Content-Type: application/json" \
   -d '{"name":"My Server","mc_version":"1.20.1","mod_loader":"vanilla"}'
 
 # Start a server
-curl -X POST http://localhost:8080/discopanel.v1.ServerService/RestartServer \
+curl -X POST http://localhost:8080/cubel.v1.ServerService/RestartServer \
 -data '{ "id": "${id}"}'
 ```
 
->> NOTE: See the API section in the left sidebar of the Discopanel WebUI for all the routes, or join the discord and ask about it!
+>> NOTE: See the API section in the left sidebar of the Cubel WebUI for all the routes, or join the discord and ask about it!
 
 ## Contributing
 
@@ -252,7 +252,7 @@ docker run --rm -v "$(pwd):/workspace" -w /workspace bufbuild/buf:latest generat
 
 ## Docs
 
-The doc site lives in `docs/discopanel/` and is built with [Astro](https://astro.build) + [Starlight](https://starlight.astro.build). Deployed to [docs.discopanel.app](https://docs.discopanel.app).
+The doc site lives in `docs/cubel/` and is built with [Astro](https://astro.build) + [Starlight](https://starlight.astro.build). Deployed to [docs.cubel.app](https://docs.cubel.app).
 
 ### Contributing, building, & viewing locally
 
@@ -264,7 +264,7 @@ Open `http://localhost:4321`.
 
 ### Reporting doc issues
 
-If something is wrong or missing, open an issue on [GitHub](https://github.com/nickheyer/discopanel/issues) or mention it in [Discord](https://discord.gg/6Z9yKTbsrP).
+If something is wrong or missing, open an issue on [GitHub](https://github.com/Joelpcm/cubel/issues) or mention it in [Discord](https://discord.gg/6Z9yKTbsrP).
 
 ## License
 
@@ -273,4 +273,4 @@ MIT. Do whatever you want with it, just don't blame me when it breaks.
 ## Support
 
 - [Discord](https://discord.gg/6Z9yKTbsrP) - Come complain directly
-- [GitHub Issues](https://github.com/nickheyer/discopanel/issues) - For the brave
+- [GitHub Issues](https://github.com/Joelpcm/cubel/issues) - For the brave

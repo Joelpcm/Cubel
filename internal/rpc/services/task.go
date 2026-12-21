@@ -6,18 +6,18 @@ import (
 	"fmt"
 
 	"connectrpc.com/connect"
+	storage "github.com/Joelpcm/cubel/internal/db"
+	"github.com/Joelpcm/cubel/internal/scheduler"
+	"github.com/Joelpcm/cubel/internal/webhook"
+	"github.com/Joelpcm/cubel/pkg/logger"
+	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
+	"github.com/Joelpcm/cubel/pkg/proto/cubel/v1/cubelv1connect"
 	"github.com/google/uuid"
-	storage "github.com/nickheyer/discopanel/internal/db"
-	"github.com/nickheyer/discopanel/internal/scheduler"
-	"github.com/nickheyer/discopanel/internal/webhook"
-	"github.com/nickheyer/discopanel/pkg/logger"
-	v1 "github.com/nickheyer/discopanel/pkg/proto/discopanel/v1"
-	"github.com/nickheyer/discopanel/pkg/proto/discopanel/v1/discopanelv1connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // Compile-time check that TaskService implements the interface
-var _ discopanelv1connect.TaskServiceHandler = (*TaskService)(nil)
+var _ cubelv1connect.TaskServiceHandler = (*TaskService)(nil)
 
 // TaskService implements the Task service
 type TaskService struct {

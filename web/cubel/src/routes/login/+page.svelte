@@ -346,7 +346,7 @@
 	<Card class="w-full max-w-md">
 		<CardHeader class="space-y-1">
 			<div class="mb-4 flex items-center justify-center">
-				<img src="/g1_24x24.png" alt="Cubel Logo" class="mr-2 h-8 w-8" />
+				<img src="/icon.svg" alt="Cubel Logo" class="mr-2 h-8 w-8" />
 				<CardTitle class="text-2xl">Cubel</CardTitle>
 			</div>
 			{#if authStatus.firstUserSetup}

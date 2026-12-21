@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<title>Cubel</title>
+<polygon points="256.0,27.0 458.0,143.6 458.0,368.6 256.0,485.3 54.0,368.6 54.0,143.6" fill="#2b1210" stroke="#2b1210" stroke-width="34" stroke-linejoin="round"/>
+<polygon points="256.0,27.0 458.0,143.6 256.0,260.3 54.0,143.6" fill="#ffc44d"/>
+<polygon points="54.0,143.6 256.0,260.3 256.0,485.3 54.0,368.6" fill="#f07f3a"/>
+<polygon points="256.0,260.3 458.0,143.6 458.0,368.6 256.0,485.3" fill="#b9442c"/>
+<polygon points="256.0,61.0 399.0,143.6 256.0,226.3 113.0,143.6" fill="#ffd980"/>
+<polygon points="82.3,187.0 227.7,270.9 227.7,313.7 82.3,229.7" fill="#2b1210" stroke="#2b1210" stroke-width="6" stroke-linejoin="round"/>
+<polygon points="187.3,260.0 215.6,276.3 215.6,294.3 187.3,278.0" fill="#6ff0b8"/>
+<polygon points="82.3,251.1 227.7,335.1 227.7,377.8 82.3,293.8" fill="#2b1210" stroke="#2b1210" stroke-width="6" stroke-linejoin="round"/>
+<polygon points="187.3,324.1 215.6,340.4 215.6,358.4 187.3,342.1" fill="#6ff0b8"/>
+<polygon points="82.3,315.2 227.7,399.2 227.7,441.9 82.3,358.0" fill="#2b1210" stroke="#2b1210" stroke-width="6" stroke-linejoin="round"/>
+<polygon points="187.3,388.2 215.6,404.6 215.6,422.6 187.3,406.2" fill="#ffc44d"/>
+</svg>

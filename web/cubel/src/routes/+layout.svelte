@@ -154,7 +154,7 @@
 			<Sidebar collapsible="icon">
 				<SidebarHeader class="my-2">
 					<div class="m-auto flex items-center gap-2">
-						<img src="/g1_24x24.png" alt="Cubel Logo" class="h-6 w-6" />
+						<img src="/icon.svg" alt="Cubel Logo" class="h-6 w-6" />
 						<span class="text-lg font-bold group-data-[collapsible=icon]:hidden">Cubel</span>
 					</div>
 				</SidebarHeader>

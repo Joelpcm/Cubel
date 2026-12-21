@@ -11,19 +11,19 @@ plugins:
       - path=schemav1.yaml
 
   # Generate Go code with protoc-gen-go
-  - remote: buf.build/protocolbuffers/go
+  - remote: buf.build/protocolbuffers/go:v1.36.10
     out: pkg/proto
     opt:
       - paths=source_relative
 
   # Generate Connect-Go
-  - remote: buf.build/connectrpc/go
+  - remote: buf.build/connectrpc/go:v1.19.1
     out: pkg/proto
     opt:
       - paths=source_relative
 
   # Generate TypeScript
-  - remote: buf.build/bufbuild/es
+  - remote: buf.build/bufbuild/es:v2.10.0
     out: web/cubel/src/lib/proto
     opt:
       - target=ts

@@ -9,9 +9,6 @@
 	} from '$lib/components/ui/card';
 	import { Button } from '$lib/components/ui/button';
 	import { Alert, AlertDescription } from '$lib/components/ui/alert';
-	import { Input } from '$lib/components/ui/input';
-	import { Textarea } from '$lib/components/ui/textarea';
-	import { Label } from '$lib/components/ui/label';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import {
 		Download,
@@ -21,13 +18,6 @@
 		FileArchive,
 		Database,
 		ScrollText,
-		Send,
-		Copy,
-		ExternalLink,
-		User,
-		Mail,
-		MessageSquare,
-		Github,
 		Server,
 		ChevronDown,
 		ChevronUp
@@ -35,19 +25,11 @@
 	import { toast } from 'svelte-sonner';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { rpcClient } from '$lib/api/rpc-client';
-	import { copyToClipboard } from '$lib/utils/clipboard';
 	import { serversStore } from '$lib/stores/servers';
 	import type { Server as ServerType } from '$lib/proto/cubel/v1/common_pb';
 
 	let generating = $state(false);
-	let uploading = $state(false);
 	let bundlePath = $state<string | null>(null);
-	let referenceId = $state<string | null>(null);
-	let discordUsername = $state('');
-	let email = $state('');
-	let githubUsername = $state('');
-	let issueDescription = $state('');
-	let stepsToReproduce = $state('');
 
 	// Server selection
 	let servers = $state<ServerType[]>([]);
@@ -84,75 +66,35 @@
 		selectedServerIds.clear();
 	}
 
-	async function generateBundle(upload: boolean = false) {
-		if (upload) {
-			uploading = true;
-		} else {
-			generating = true;
-		}
-
+	async function generateBundle() {
+		generating = true;
 		bundlePath = null;
-		referenceId = null;
-
-		const serverIds = Array.from(selectedServerIds);
 
 		try {
-			if (upload) {
-				const response = await rpcClient.support.uploadSupportBundle({
-					includeLogs: true,
-					includeConfigs: true,
-					includeSystemInfo: true,
-					serverIds,
-					discordUsername: discordUsername.trim(),
-					email: email.trim(),
-					githubUsername: githubUsername.trim(),
-					issueDescription: issueDescription.trim(),
-					stepsToReproduce: stepsToReproduce.trim()
-				});
+			const response = await rpcClient.support.generateSupportBundle({
+				includeLogs: true,
+				includeConfigs: true,
+				includeSystemInfo: true,
+				serverIds: Array.from(selectedServerIds)
+			});
 
-				if (response.success && response.referenceId) {
-					referenceId = response.referenceId;
-					discordUsername = '';
-					email = '';
-					githubUsername = '';
-					issueDescription = '';
-					stepsToReproduce = '';
-					toast.success('Support bundle uploaded successfully!', {
-						description: 'Save your reference ID for support requests.'
-					});
-				} else {
-					toast.error('Failed to upload support bundle', {
-						description: response.message || 'Unknown error occurred'
-					});
-				}
+			if (response.bundleId) {
+				bundlePath = response.bundleId;
+				toast.success('Support bundle generated!', {
+					description: 'Click the download button to save the bundle.'
+				});
 			} else {
-				const response = await rpcClient.support.generateSupportBundle({
-					includeLogs: true,
-					includeConfigs: true,
-					includeSystemInfo: true,
-					serverIds
+				toast.error('Failed to generate support bundle', {
+					description: response.message
 				});
-
-				if (response.bundleId) {
-					bundlePath = response.bundleId;
-					toast.success('Support bundle generated!', {
-						description: 'Click the download button to save the bundle.'
-					});
-				} else {
-					toast.error('Failed to generate support bundle', {
-						description: response.message
-					});
-				}
 			}
 		} catch (error) {
 			const message = error instanceof Error ? error.message : 'Unknown error occurred';
-			const action = upload ? 'upload' : 'generate';
-			toast.error(`Failed to ${action} support bundle`, {
+			toast.error('Failed to generate support bundle', {
 				description: message
 			});
 		} finally {
 			generating = false;
-			uploading = false;
 		}
 	}
 
@@ -181,16 +123,6 @@
 			});
 		}
 	}
-
-	async function copyReferenceId() {
-		if (!referenceId) return;
-		const success = await copyToClipboard(referenceId);
-		if (success) {
-			toast.success('Reference ID copied to clipboard!');
-		} else {
-			toast.error('Failed to copy to clipboard');
-		}
-	}
 </script>
 
 <Card
@@ -201,7 +133,7 @@
 			<div>
 				<CardTitle class="text-2xl font-semibold">Support Tools</CardTitle>
 				<CardDescription class="mt-2 text-base">
-					Generate and upload support bundles to help troubleshoot issues with Cubel.
+					Generate a support bundle to help troubleshoot issues with Cubel.
 				</CardDescription>
 			</div>
 		</div>
@@ -379,102 +311,14 @@
 			{/if}
 		</div>
 
-		<!-- User Contact & Issue Information -->
-		<div class="w-full rounded-xl border border-border/50 bg-muted/20 p-6">
-			<div class="mb-4 flex items-start gap-3">
-				<div class="rounded-lg bg-primary/10 p-2.5">
-					<MessageSquare class="h-5 w-5 text-primary" />
-				</div>
-				<div>
-					<h3 class="text-base font-semibold">Contact & Issue Details</h3>
-					<p class="mt-1 text-sm text-muted-foreground">
-						Optional information to help us respond to your support request
-					</p>
-				</div>
-			</div>
-
-			<div class="mb-4 grid grid-cols-1 gap-4 md:grid-cols-3">
-				<!-- Discord Username -->
-				<div class="space-y-2">
-					<Label for="discord" class="flex items-center gap-2 text-sm font-medium">
-						<User class="h-3.5 w-3.5" />
-						Discord Username
-					</Label>
-					<Input
-						id="discord"
-						type="text"
-						placeholder="username#1234"
-						bind:value={discordUsername}
-						class="h-9"
-					/>
-				</div>
-
-				<!-- Email -->
-				<div class="space-y-2">
-					<Label for="email" class="flex items-center gap-2 text-sm font-medium">
-						<Mail class="h-3.5 w-3.5" />
-						Email
-					</Label>
-					<Input
-						id="email"
-						type="email"
-						placeholder="you@example.com"
-						bind:value={email}
-						class="h-9"
-					/>
-				</div>
-
-				<!-- GitHub Username -->
-				<div class="space-y-2">
-					<Label for="github" class="flex items-center gap-2 text-sm font-medium">
-						<Github class="h-3.5 w-3.5" />
-						GitHub Username
-					</Label>
-					<Input
-						id="github"
-						type="text"
-						placeholder="username"
-						bind:value={githubUsername}
-						class="h-9"
-					/>
-				</div>
-			</div>
-
-			<div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-				<!-- Issue Description -->
-				<div class="space-y-2">
-					<Label for="description" class="text-sm font-medium">Issue Description</Label>
-					<Textarea
-						id="description"
-						placeholder="Describe the issue you're experiencing..."
-						bind:value={issueDescription}
-						rows={3}
-						class="resize-none"
-					/>
-				</div>
-
-				<!-- Steps to Reproduce -->
-				<div class="space-y-2">
-					<Label for="steps" class="text-sm font-medium">Steps to Reproduce</Label>
-					<Textarea
-						id="steps"
-						placeholder="1. Go to...&#10;2. Click on...&#10;3. See error..."
-						bind:value={stepsToReproduce}
-						rows={3}
-						class="resize-none"
-					/>
-				</div>
-			</div>
-		</div>
-
 		<!-- Action Buttons -->
 		<div class="space-y-4">
 			<div class="flex flex-col gap-3 sm:flex-row">
 				<!-- Generate for Download -->
 				<div class="flex-1">
 					<Button
-						onclick={() => generateBundle(false)}
-						disabled={generating || uploading}
+						onclick={() => generateBundle()}
+						disabled={generating}
 						class="group relative h-auto w-full overflow-hidden px-6 py-4"
 						variant="outline"
 					>
@@ -482,7 +326,7 @@
 							class="absolute inset-0 bg-linear-to-r from-primary/10 to-primary/5 opacity-0 transition-opacity group-hover:opacity-100"
 						></div>
 						<div class="relative flex items-center justify-center gap-3">
-							{#if generating && !uploading}
+							{#if generating}
 								<Loader2 class="h-5 w-5 animate-spin" />
 								<div class="text-left">
 									<div class="font-semibold">Generating Bundle...</div>
@@ -495,35 +339,6 @@
 									<div class="text-xs text-muted-foreground">
 										Create a local copy of support data
 									</div>
-								</div>
-							{/if}
-						</div>
-					</Button>
-				</div>
-
-				<!-- Upload to Support -->
-				<div class="flex-1">
-					<Button
-						onclick={() => generateBundle(true)}
-						disabled={generating || uploading}
-						class="group relative h-auto w-full overflow-hidden px-6 py-4"
-						variant="outline"
-					>
-						<div
-							class="absolute inset-0 bg-linear-to-r from-primary/10 to-primary/5 opacity-0 transition-opacity group-hover:opacity-100"
-						></div>
-						<div class="relative flex items-center justify-center gap-3">
-							{#if uploading}
-								<Loader2 class="h-5 w-5 animate-spin" />
-								<div class="text-left">
-									<div class="font-semibold">Uploading...</div>
-									<div class="text-xs text-muted-foreground">Sending to support</div>
-								</div>
-							{:else}
-								<Send class="h-5 w-5" />
-								<div class="text-left">
-									<div class="font-semibold">Upload to Support</div>
-									<div class="text-xs text-muted-foreground">Send directly to support team</div>
 								</div>
 							{/if}
 						</div>
@@ -556,58 +371,6 @@
 					</div>
 				</Alert>
 			{/if}
-
-			<!-- Upload Success Alert -->
-			{#if referenceId}
-				<Alert class="border-green-500/50 bg-green-500/10">
-					<CheckCircle2 class="h-4 w-4 text-green-600 dark:text-green-400" />
-					<AlertDescription>
-						<div class="space-y-3">
-							<div class="font-medium text-green-900 dark:text-green-100">
-								Support bundle uploaded successfully!
-							</div>
-
-							<!-- Reference ID Display -->
-							<div class="space-y-2 rounded-lg bg-background/50 p-3">
-								<div class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-									Reference ID
-								</div>
-								<div class="flex items-center gap-2">
-									<code
-										class="flex-1 rounded border border-border bg-background px-3 py-2 font-mono text-sm"
-									>
-										{referenceId}
-									</code>
-									<Button onclick={copyReferenceId} size="sm" variant="outline" class="shrink-0">
-										<Copy class="h-3 w-3" />
-									</Button>
-								</div>
-							</div>
-
-							<div class="space-y-2 text-sm text-muted-foreground">
-								<p class="font-medium">Please include this reference ID when:</p>
-								<ul class="ml-2 list-inside list-disc space-y-1">
-									<li>Requesting help in our Discord server</li>
-									<li>Creating an issue on GitHub</li>
-									<li>Contacting support directly</li>
-								</ul>
-							</div>
-
-							<div class="border-t border-border/50 pt-2">
-								<a
-									href="https://cubel.app"
-									target="_blank"
-									rel="noopener noreferrer"
-									class="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-								>
-									For more info and links to Discord/Github, please visit our site!
-									<ExternalLink class="h-3 w-3" />
-								</a>
-							</div>
-						</div>
-					</AlertDescription>
-				</Alert>
-			{/if}
 		</div>
 
 		<!-- Privacy Notice -->
@@ -617,9 +380,9 @@
 				<div class="space-y-1 text-sm text-muted-foreground">
 					<p class="font-medium">Privacy Notice</p>
 					<p class="text-xs leading-relaxed">
-						Support bundles contain server configurations, logs, and database information. While we
-						take privacy seriously and handle your data securely, please review the bundle contents
-						before uploading if you have sensitive information.
+						Support bundles contain server configurations, logs, and database information. The
+						bundle is only saved to your computer: Cubel never sends it anywhere. Review its
+						contents before sharing it with anyone.
 					</p>
 				</div>
 			</div>

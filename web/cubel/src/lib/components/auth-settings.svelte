@@ -404,32 +404,23 @@
 										<code class="rounded bg-muted px-1.5 py-0.5">CUBEL_AUTH_OIDC_ENABLED</code>
 									</p>
 									<p>
-										<code class="rounded bg-muted px-1.5 py-0.5"
-											>CUBEL_AUTH_OIDC_ISSUER_URI</code
+										<code class="rounded bg-muted px-1.5 py-0.5">CUBEL_AUTH_OIDC_ISSUER_URI</code>
+									</p>
+									<p>
+										<code class="rounded bg-muted px-1.5 py-0.5">CUBEL_AUTH_OIDC_CLIENT_ID</code>
+									</p>
+									<p>
+										<code class="rounded bg-muted px-1.5 py-0.5">CUBEL_AUTH_OIDC_CLIENT_SECRET</code
 										>
 									</p>
 									<p>
-										<code class="rounded bg-muted px-1.5 py-0.5"
-											>CUBEL_AUTH_OIDC_CLIENT_ID</code
-										>
-									</p>
-									<p>
-										<code class="rounded bg-muted px-1.5 py-0.5"
-											>CUBEL_AUTH_OIDC_CLIENT_SECRET</code
-										>
-									</p>
-									<p>
-										<code class="rounded bg-muted px-1.5 py-0.5"
-											>CUBEL_AUTH_OIDC_REDIRECT_URL</code
-										>
+										<code class="rounded bg-muted px-1.5 py-0.5">CUBEL_AUTH_OIDC_REDIRECT_URL</code>
 									</p>
 									<p>
 										<code class="rounded bg-muted px-1.5 py-0.5">CUBEL_AUTH_OIDC_SCOPES</code>
 									</p>
 									<p>
-										<code class="rounded bg-muted px-1.5 py-0.5"
-											>CUBEL_AUTH_OIDC_ROLE_CLAIM</code
-										>
+										<code class="rounded bg-muted px-1.5 py-0.5">CUBEL_AUTH_OIDC_ROLE_CLAIM</code>
 									</p>
 								</div>
 							</AccordionContent>
@@ -438,10 +429,10 @@
 
 					<p class="text-xs text-muted-foreground">
 						Provider examples are available in the <a
-							href="https://docs.cubel.app/introduction/"
+							href="https://github.com/Joelpcm/cubel/tree/main/oidc"
 							target="_blank"
 							rel="noopener noreferrer"
-							class="underline hover:text-foreground">cubel docs</a
+							class="underline hover:text-foreground">Cubel repository</a
 						>.
 					</p>
 				{/if}

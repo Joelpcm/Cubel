@@ -7,6 +7,7 @@ import (
 	"context"
 	"debug/buildinfo"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -206,6 +207,9 @@ func (s *SupportService) DownloadSupportBundle(ctx context.Context, req *connect
 // UploadSupportBundle generates and uploads a support bundle to the support server
 func (s *SupportService) UploadSupportBundle(ctx context.Context, req *connect.Request[v1.UploadSupportBundleRequest]) (*connect.Response[v1.UploadSupportBundleResponse], error) {
 	msg := req.Msg
+	if s.getSupportUrl() == "" {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no support server configured (SUPPORT_BASE_URL)"))
+	}
 
 	// Default all options to true if not specified
 	includeLogs := msg.IncludeLogs
@@ -407,13 +411,10 @@ func (s *SupportService) uploadBundleToServer(bundlePath, fileName string, userI
 	return uploadResp.URL, nil
 }
 
-// Helper method to get the support server URL
+// Helper method to get the support server URL. Empty by default: bundles hold logs
+// and configuration, so they only leave the machine if the admin sets a server.
 func (s *SupportService) getSupportUrl() string {
-	url := os.Getenv("SUPPORT_BASE_URL")
-	if url == "" {
-		url = "https://support.cubel.app"
-	}
-	return url
+	return strings.TrimRight(os.Getenv("SUPPORT_BASE_URL"), "/")
 }
 
 // Helper method to get the upload support URL

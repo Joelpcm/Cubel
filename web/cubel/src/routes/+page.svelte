@@ -28,7 +28,6 @@
 		Zap,
 		ChevronRight,
 		Github,
-		MessageCircle,
 		HelpCircle,
 		BookOpen,
 		Shield,
@@ -614,21 +613,12 @@
 							</div>
 							<div>
 								<CardTitle class="text-base">Need Help?</CardTitle>
-								<CardDescription class="text-xs">Get support from our community</CardDescription>
+								<CardDescription class="text-xs">Report a problem or read the docs</CardDescription>
 							</div>
 						</div>
 					</div>
 				</CardHeader>
 				<CardContent class="space-y-3">
-					<Button
-						variant="outline"
-						class="w-full justify-start gap-3 transition-all hover:border-primary/50 hover:bg-muted/50"
-						onclick={() => window.open('https://discord.gg/6Z9yKTbsrP', '_blank')}
-					>
-						<MessageCircle class="h-4 w-4 text-[#5865F2]" />
-						<span class="flex-1 text-left">Join Discord Server</span>
-						<ChevronRight class="h-4 w-4 text-muted-foreground" />
-					</Button>
 					<Button
 						variant="outline"
 						class="w-full justify-start gap-3 transition-all hover:border-primary/50 hover:bg-muted/50"
@@ -641,7 +631,11 @@
 					<Button
 						variant="outline"
 						class="w-full justify-start gap-3 transition-all hover:border-primary/50 hover:bg-muted/50"
-						onclick={() => window.open('https://github.com/Joelpcm/cubel', '_blank')}
+						onclick={() =>
+							window.open(
+								'https://github.com/Joelpcm/cubel/tree/main/docs/cubel/src/content/docs',
+								'_blank'
+							)}
 					>
 						<BookOpen class="h-4 w-4 text-green-500" />
 						<span class="flex-1 text-left">Documentation</span>

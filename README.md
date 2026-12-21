@@ -1,30 +1,32 @@
 # Cubel
 
 <div align="center">
-  <img src="web/cubel/static/g1_256x256.png" alt="Cubel" width="128" height="128" />
-  
-  **The Minecraft server manager that works**
-  
-  [Website](https://cubel.app) • [Gallery](https://cubel.app#gallery) • [Discord](https://discord.gg/6Z9yKTbsrP) • [Docker Hub](https://github.com/Joelpcm/cubel/pkgs/container/cubel)
+  <img src="assets/cubel.svg" alt="Cubel" width="140" height="140" />
+
+  **A self-hosted panel for your Minecraft servers**
 </div>
 
 ---
 
 ## What is this?
 
-Cubel is a web-based Minecraft server + proxy + modpack manager. Built by someone who was tired of bloated control panels that require a PhD to operate and still manage to break at the worst possible moment.
+Cubel is a web panel to create and manage Minecraft servers, with a built-in proxy and modpack support. Each server runs in its own Docker container.
 
-## Why Cubel?
+It is an independent continuation of [DiscoPanel](https://github.com/discohaus/discopanel) by Nicholas W. Heyer, with its full commit history. It is not affiliated with or supported by the original project: please report Cubel problems here, not there.
 
-Because managing Minecraft servers shouldn't be difficult:
+## What changes from DiscoPanel
 
-- **Docker-powered** - Each server runs in its own container. No more "works on my machine" disasters
-- **Multi-server** - Run vanilla, modded, different versions, whatever. They won't fight each other
-- **Smart Proxy** - Players connect through custom hostnames. No more port gymnastics (though basic ports assignment is still available)
-- **Modpack Support** - Native CurseForge integration that actually downloads the mods/modpacks you tell it to
-- **Web UI** - Clean interface that doesn't look like it crawled out of 2003
-- **Auto-everything** - Auto-start, auto-stop, auto-pause. Set it and forget it
-- **Easily extensible** - With a proto-based API (see proto/cubel/v1), you can easily generate an api client within your own project
+- **Modrinth `.mrpack` uploads**: upload an exported pack and create a server from it.
+- **Nothing is sent to a support server**: support bundles hold logs and configuration, so they are only saved to your computer.
+- **Reproducible code generation**: the protobuf plugins are pinned, because their latest versions no longer build.
+
+## What it does
+
+- **Docker-powered**: vanilla, modded, different versions, side by side without conflicts
+- **Smart proxy**: players connect through custom hostnames with a single open port
+- **Modpacks**: CurseForge integration and Modrinth `.mrpack` uploads
+- **Auto-everything**: auto-start, auto-stop, auto-pause, scheduled tasks and backups
+- **API**: everything the web does is available through a documented API (see `proto/cubel/v1`)
 
 ## Quick Start
 
@@ -130,7 +132,7 @@ services:
 
 ```
 
->> NOTE: Prebuilt binaries coming soon... but just use docker, you'll need it anyways. Ask for help in discord, we'd love to help.
+>> NOTE: While the repository is private its images are private too: run `docker login ghcr.io` first with a token that can read packages.
 
 ## Features That Actually Matter
 
@@ -230,7 +232,7 @@ curl -X POST http://localhost:8080/cubel.v1.ServerService/RestartServer \
 -data '{ "id": "${id}"}'
 ```
 
->> NOTE: See the API section in the left sidebar of the Cubel WebUI for all the routes, or join the discord and ask about it!
+>> NOTE: See the API section in the left sidebar of the Cubel WebUI for all the routes.
 
 ## Contributing
 
@@ -252,7 +254,7 @@ docker run --rm -v "$(pwd):/workspace" -w /workspace bufbuild/buf:latest generat
 
 ## Docs
 
-The doc site lives in `docs/cubel/` and is built with [Astro](https://astro.build) + [Starlight](https://starlight.astro.build). Deployed to [docs.cubel.app](https://docs.cubel.app).
+The doc site lives in `docs/cubel/` and is built with [Astro](https://astro.build) + [Starlight](https://starlight.astro.build).
 
 ### Contributing, building, & viewing locally
 
@@ -264,13 +266,18 @@ Open `http://localhost:4321`.
 
 ### Reporting doc issues
 
-If something is wrong or missing, open an issue on [GitHub](https://github.com/Joelpcm/cubel/issues) or mention it in [Discord](https://discord.gg/6Z9yKTbsrP).
+If something is wrong or missing, open an issue on [GitHub](https://github.com/Joelpcm/cubel/issues).
+
+## Coming from DiscoPanel
+
+There is no automatic migration. Environment variables start with `CUBEL_` instead of `DISCOPANEL_`, the database is `cubel.db`, and Cubel does not recognise containers created by DiscoPanel. Make a backup before trying to reuse its data.
+
+## Icon
+
+Drawn by `assets/generate_icon.py`, which also exports every size.
 
 ## License
 
-MIT. Do whatever you want with it, just don't blame me when it breaks.
+[MIT](LICENSE). Original work © 2025 Nicholas W. Heyer (DiscoPanel); changes © 2026 Joelpcm.
 
-## Support
-
-- [Discord](https://discord.gg/6Z9yKTbsrP) - Come complain directly
-- [GitHub Issues](https://github.com/Joelpcm/cubel/issues) - For the brave
+Cubel is not an official Minecraft product. It is not approved by or associated with Mojang or Microsoft.

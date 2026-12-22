@@ -40,3 +40,9 @@ Recent Minecraft versions have the whitelist turned on. Add Bedrock players with
 - `online-mode` stays on: Java players are checked as always.
 
 Keep `plugins/floodgate/key.pem` secret. Whoever has it can join with any Bedrock name.
+
+## A player cannot join
+
+1. Open `http://ADDRESS:19132/v1/join` in the browser of the phone or computer. If it shows some text with the name of the server, the network is fine.
+2. Try a public server, such as The Hive. If the player cannot join that one either, the problem is the account or the device, not your server. Sign out and in again in Minecraft, check in the [Xbox privacy settings](https://account.xbox.com/settings) that the account may join multiplayer games, or try another account.
+3. If public servers work and yours does not, read the logs of the Geyser module. Set `GEYSER_DEBUG` to `true` before creating the module to see every attempt.

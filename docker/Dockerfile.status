@@ -20,6 +20,7 @@ FROM alpine:latest
 
 RUN apk add --no-cache ca-certificates tzdata
 
+COPY LICENSE LICENSE-DISCOPANEL /usr/share/licenses/cubel/
 COPY --from=builder /status-panel /usr/local/bin/status-panel
 
 ENTRYPOINT ["/usr/local/bin/status-panel"]

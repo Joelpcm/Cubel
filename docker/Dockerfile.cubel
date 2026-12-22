@@ -51,7 +51,7 @@ RUN apk --no-cache add ca-certificates sqlite-libs
 WORKDIR /app
 
 COPY --from=backend-builder /app/cubel .
-COPY config.example.yaml ./
+COPY config.example.yaml LICENSE LICENSE-DISCOPANEL ./
 
 #RUN mkdir -p data/servers backups tmp
 

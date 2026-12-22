@@ -170,12 +170,12 @@ jobs:
       - name: Compress binary (non-Windows)
         if: matrix.goos != 'windows'
         run: |
-          tar -czf cubel-${{ matrix.suffix }}.tar.gz cubel-${{ matrix.suffix }}
+          tar -czf cubel-${{ matrix.suffix }}.tar.gz cubel-${{ matrix.suffix }} LICENSE LICENSE-DISCOPANEL
 
       - name: Compress binary (Windows)
         if: matrix.goos == 'windows'
         run: |
-          zip cubel-${{ matrix.suffix }}.zip cubel-${{ matrix.suffix }}
+          zip cubel-${{ matrix.suffix }}.zip cubel-${{ matrix.suffix }} LICENSE LICENSE-DISCOPANEL
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

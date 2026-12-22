@@ -11,6 +11,7 @@ FROM eclipse-temurin:21-jre-alpine
 
 RUN apk add --no-cache ca-certificates
 
+COPY LICENSE LICENSE-DISCOPANEL /usr/share/licenses/cubel/
 COPY --from=builder /geyser-entrypoint /usr/local/bin/geyser-entrypoint
 
 RUN mkdir -p /data /opt/geyser && chmod 755 /data /opt/geyser

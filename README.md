@@ -132,7 +132,6 @@ services:
 
 ```
 
->> NOTE: While the repository is private its images are private too: run `docker login ghcr.io` first with a token that can read packages.
 
 ## Features That Actually Matter
 
@@ -278,6 +277,16 @@ Drawn by `assets/generate_icon.py`, which also exports every size.
 
 ## License
 
-[MIT](LICENSE). Original work © 2025 Nicholas W. Heyer (DiscoPanel); changes © 2026 Joelpcm.
+Cubel is free for noncommercial use: [PolyForm Noncommercial 1.0.0](LICENSE) with an additional permission for donations. The source is available, but this is not an OSI open source license.
+
+| You can | You cannot |
+|---|---|
+| Use it, change it and share it for noncommercial purposes | Sell Cubel or a modified version |
+| Run a server for your friends or a free public one | Offer paid hosting based on it |
+| Accept donations to cover costs, with nothing in return | Sell ranks, kits, cosmetics, VIP or paid access on a server run with it |
+
+This table is only a summary: the [LICENSE](LICENSE) file is what applies. For anything else, open an issue and ask for permission.
+
+The parts that come from DiscoPanel are © 2025 Nicholas W. Heyer and remain under the [MIT License](LICENSE-DISCOPANEL).
 
 Cubel is not an official Minecraft product. It is not approved by or associated with Mojang or Microsoft.

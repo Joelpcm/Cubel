@@ -1,8 +1,11 @@
-FROM golang:alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:alpine AS builder
+
+ARG TARGETOS
+ARG TARGETARCH
 
 WORKDIR /build
 COPY cmd/geyser/main.go .
-RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /geyser-entrypoint main.go
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w" -o /geyser-entrypoint main.go
 
 FROM eclipse-temurin:21-jre-alpine
 

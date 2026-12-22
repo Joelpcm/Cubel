@@ -3,12 +3,13 @@ name: Module Builder
 on:
   push:
     tags:
-      - 'mod-*'
+      - 'v*'
   workflow_dispatch:
 
 jobs:
   generate-proto:
     name: Generate Proto Code
+    if: ${{ !endsWith(github.ref_name, '-dev') }}
     runs-on: ubuntu-latest
 
     steps:
@@ -63,7 +64,7 @@ jobs:
       - name: Build and push all modules
         run: |
           if [[ "${{ github.ref_type }}" == "tag" ]]; then
-            VERSION="${GITHUB_REF_NAME#mod-}"
+            VERSION="${GITHUB_REF_NAME#v}"
           else
             VERSION=""
           fi

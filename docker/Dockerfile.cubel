@@ -1,13 +1,13 @@
 ARG APP_VERSION=dev
 
 # Generate protobuf code using buf
-FROM bufbuild/buf:latest AS proto-builder
+FROM --platform=$BUILDPLATFORM bufbuild/buf:latest AS proto-builder
 WORKDIR /app
 COPY buf.yaml buf.gen.yaml buf.lock ./
 COPY proto/ ./proto/
 RUN mkdir -p web/cubel/static pkg/proto web/cubel/src/lib/proto && buf generate
 
-FROM node:alpine AS frontend-builder
+FROM --platform=$BUILDPLATFORM node:alpine AS frontend-builder
 
 ARG APP_VERSION
 ENV APP_VERSION=${APP_VERSION}

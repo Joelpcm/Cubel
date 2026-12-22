@@ -156,12 +156,16 @@ jobs:
 
       - name: Build binary
         env:
+          # SQLite needs cgo, and Go turns it off by itself when cross-compiling:
+          # the binary builds fine but cannot open its database.
+          CGO_ENABLED: "1"
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CC: ${{ matrix.cc || '' }}
           CXX: ${{ matrix.cxx || '' }}
         run: |
           go build -o cubel-${{ matrix.suffix }} ./cmd/cubel
+          go version -m cubel-${{ matrix.suffix }} | grep CGO_ENABLED=1
 
       - name: Compress binary (non-Windows)
         if: matrix.goos != 'windows'
@@ -272,7 +276,7 @@ jobs:
           VERSION="${GITHUB_REF_NAME}"
           
           # Get the previous tag
-          PREV_TAG=$(git describe --tags --abbrev=0 ${VERSION}^ 2>/dev/null || echo "")
+          PREV_TAG=$(git describe --tags --match 'v*' --abbrev=0 ${VERSION}^ 2>/dev/null || echo "")
           
           if [ -z "$PREV_TAG" ]; then
             echo "No previous tag found"

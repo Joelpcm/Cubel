@@ -1336,6 +1336,16 @@ type PortConflict struct {
 //
 // Returns nil if port is available, or a PortConflict if not.
 // excludeModuleID allows excluding the current module when updating.
+func protocolsOverlap(a, b string) bool {
+	uses := func(protocol, transport string) bool {
+		if protocol == "tcp+udp" {
+			return true
+		}
+		return (protocol == "udp") == (transport == "udp")
+	}
+	return (uses(a, "tcp") && uses(b, "tcp")) || (uses(a, "udp") && uses(b, "udp"))
+}
+
 func (s *Store) CheckPortAvailability(ctx context.Context, hostPort int, protocol string, proxyEnabled bool, hostname string, excludeModuleID string) (*PortConflict, error) {
 	var modules []*Module
 	if err := s.db.WithContext(ctx).Find(&modules).Error; err != nil {
@@ -1358,7 +1368,7 @@ func (s *Store) CheckPortAvailability(ctx context.Context, hostPort int, protoco
 			}
 
 			// TCP and UDP use separate port spaces
-			if existingProtocol != protocol {
+			if !protocolsOverlap(existingProtocol, protocol) {
 				continue
 			}
 

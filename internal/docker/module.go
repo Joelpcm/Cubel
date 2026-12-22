@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 
 	"github.com/Joelpcm/cubel/internal/alias"
@@ -51,7 +52,7 @@ func (c *Client) CreateModuleContainer(ctx context.Context, module *models.Modul
 	}
 
 	// Build environment variables
-	env := c.buildModuleEnv(module, server, aliasCtx)
+	env := c.buildModuleEnv(ctx, module, server, aliasCtx)
 
 	c.log.Debug("Creating container for module %s with image %s", module.ID, imageName)
 
@@ -64,18 +65,15 @@ func (c *Client) CreateModuleContainer(ctx context.Context, module *models.Modul
 			continue
 		}
 
-		dockerProto := "tcp"
-		if port.Protocol == "udp" {
-			dockerProto = "udp"
-		}
+		for _, dockerProto := range dockerProtocols(port.Protocol) {
+			natPort := nat.Port(fmt.Sprintf("%d/%s", port.ContainerPort, dockerProto))
+			exposedPorts[natPort] = struct{}{}
 
-		natPort := nat.Port(fmt.Sprintf("%d/%s", port.ContainerPort, dockerProto))
-		exposedPorts[natPort] = struct{}{}
-
-		// Bind host port when proxy is not enabled for this port
-		if port.HostPort > 0 && !port.ProxyEnabled {
-			portBindings[natPort] = []nat.PortBinding{
-				{HostIP: "0.0.0.0", HostPort: fmt.Sprintf("%d", port.HostPort)},
+			// Bind host port when proxy is not enabled for this port
+			if port.HostPort > 0 && !port.ProxyEnabled {
+				portBindings[natPort] = []nat.PortBinding{
+					{HostIP: "0.0.0.0", HostPort: fmt.Sprintf("%d", port.HostPort)},
+				}
 			}
 		}
 
@@ -185,8 +183,45 @@ func (c *Client) CreateModuleContainer(ctx context.Context, module *models.Modul
 	return resp.ID, nil
 }
 
+// dockerProtocols maps a module port protocol to the ones Docker publishes
+func dockerProtocols(protocol string) []string {
+	switch protocol {
+	case "udp":
+		return []string{"udp"}
+	case "tcp+udp":
+		return []string{"tcp", "udp"}
+	default:
+		return []string{"tcp"}
+	}
+}
+
+// hostAddress returns the address of this machine on its network, or "" if it cannot be
+// known: a panel that runs in its own Docker network only sees the address of its container.
+func (c *Client) hostAddress(ctx context.Context) string {
+	// No packet is sent, this only asks which local address would be used
+	conn, err := net.Dial("udp4", "192.0.2.1:9")
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	ip := conn.LocalAddr().(*net.UDPAddr).IP
+
+	networks, err := c.docker.NetworkList(ctx, network.ListOptions{})
+	if err != nil {
+		return ""
+	}
+	for _, n := range networks {
+		for _, cfg := range n.IPAM.Config {
+			if _, subnet, err := net.ParseCIDR(cfg.Subnet); err == nil && subnet.Contains(ip) {
+				return ""
+			}
+		}
+	}
+	return ip.String()
+}
+
 // buildModuleEnv builds environment variables for a module container
-func (c *Client) buildModuleEnv(module *models.Module, server *models.Server, aliasCtx *alias.Context) []string {
+func (c *Client) buildModuleEnv(ctx context.Context, module *models.Module, server *models.Server, aliasCtx *alias.Context) []string {
 	env := make([]string, 0)
 
 	// Add Cubel context variables
@@ -198,6 +233,11 @@ func (c *Client) buildModuleEnv(module *models.Module, server *models.Server, al
 		fmt.Sprintf("CUBEL_MODULE_ID=%s", module.ID),
 		fmt.Sprintf("CUBEL_MODULE_NAME=%s", module.Name),
 	)
+
+	// For modules that must tell their players where this machine is
+	if address := c.hostAddress(ctx); address != "" {
+		env = append(env, fmt.Sprintf("CUBEL_HOST_ADDRESS=%s", address))
+	}
 
 	// Add module API token if available
 	if module.TokenPlaintext != "" {

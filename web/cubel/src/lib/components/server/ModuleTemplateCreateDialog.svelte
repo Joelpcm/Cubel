@@ -722,6 +722,7 @@
 														<SelectContent>
 															<SelectItem value="tcp">TCP</SelectItem>
 															<SelectItem value="udp">UDP</SelectItem>
+															<SelectItem value="tcp+udp">TCP + UDP</SelectItem>
 															<SelectItem value="minecraft">MINECRAFT</SelectItem>
 															<SelectItem value="http">HTTP</SelectItem>
 														</SelectContent>

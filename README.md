@@ -17,6 +17,7 @@ It is an independent continuation of [DiscoPanel](https://github.com/discohaus/d
 ## What changes from DiscoPanel
 
 - **Modrinth `.mrpack` uploads**: upload an exported pack and create a server from it.
+- **Bedrock players out of the box**: the Geyser module sets up Floodgate by itself and works with current Bedrock versions ([guide](docs/cubel/src/content/docs/guides/bedrock.mdx)).
 - **Nothing is sent to a support server**: support bundles hold logs and configuration, so they are only saved to your computer.
 - **Reproducible code generation**: the protobuf plugins are pinned, because their latest versions no longer build.
 

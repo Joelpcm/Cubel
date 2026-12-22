@@ -540,6 +540,15 @@ func (s *ModuleService) GetModule(ctx context.Context, req *connect.Request[v1.G
 	}), nil
 }
 
+// The proxy forwards one transport per route, so ports that need both are published directly
+func disableProxyForTCPAndUDP(ports []*v1.ModulePort) {
+	for _, port := range ports {
+		if port != nil && port.Protocol == "tcp+udp" {
+			port.ProxyEnabled = false
+		}
+	}
+}
+
 func (s *ModuleService) CreateModule(ctx context.Context, req *connect.Request[v1.CreateModuleRequest]) (*connect.Response[v1.CreateModuleResponse], error) {
 	msg := req.Msg
 	if msg.Name == "" {
@@ -564,11 +573,29 @@ func (s *ModuleService) CreateModule(ctx context.Context, req *connect.Request[v
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("template not found"))
 	}
 
+	if err := s.moduleManager.CheckBedrockSupport(ctx, template.ID, msg.EnvOverrides, server); err != nil {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+	}
+
 	// Use ports from request, or fall back to template defaults
 	ports := msg.Ports
 	if len(ports) == 0 {
 		ports = template.Ports
+		// Without a hostname there is no proxy route: publish the port directly
+		if server.ProxyHostname == "" {
+			for _, port := range ports {
+				if port == nil {
+					continue
+				}
+				port.ProxyEnabled = false
+				if port.Protocol == "http" {
+					port.Protocol = "tcp"
+				}
+			}
+		}
 	}
+
+	disableProxyForTCPAndUDP(ports)
 
 	// Allocate host ports for any port entries that need it
 	// Track ports allocated in this request to avoid duplicates
@@ -756,6 +783,7 @@ func (s *ModuleService) UpdateModule(ctx context.Context, req *connect.Request[v
 		}
 
 		// Validate new ports are available (excluding current module)
+		disableProxyForTCPAndUDP(msg.Ports)
 		for _, port := range msg.Ports {
 			if port == nil || port.HostPort == 0 {
 				continue

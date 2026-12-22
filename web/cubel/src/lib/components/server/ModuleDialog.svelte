@@ -358,12 +358,19 @@
 		const [portResponse] = await Promise.all([
 			rpcClient.module
 				.getNextAvailableModulePort({ serverId: serverId || '' })
-				.catch(() => ({ port: 8100 })),
+				.catch(() => ({ port: 8100, usedPorts: [] as { port: number; inUse: boolean }[] })),
 			loadServerModules()
 		]);
 		envVars = parseEnvVars(template.defaultEnv || '{}');
 		volumes = parseVolumes(template.defaultVolumes || '[]');
 		ports = parsePorts(template.ports);
+		if (!hasProxy) {
+			// No hostname, no proxy route: publish the ports directly
+			for (const port of ports) {
+				port.proxyEnabled = false;
+				if (port.protocol === 'http') port.protocol = 'tcp';
+			}
+		}
 		memory = template.defaultMemory;
 		uid = template.defaultUid;
 		gid = template.defaultGid;
@@ -371,7 +378,10 @@
 		initCommandDelay = template.defaultInitCommandDelay;
 		restartAfterInit = template.defaultRestartAfterInit;
 		let nextPort = portResponse.port;
+		const used = new Set([...portResponse.usedPorts].filter((p) => p.inUse).map((p) => p.port));
 		for (const port of ports) {
+			// The template suggests a port (Geyser: 19132): take the next free one
+			while (port.hostPort > 0 && used.has(port.hostPort)) port.hostPort++;
 			if (port.hostPort === 0) {
 				port.hostPort = nextPort;
 				nextPort++;
@@ -537,6 +547,13 @@
 					restartAfterInit
 				});
 				toast.success(`Module "${name}" created`);
+				if (selectedTemplate.id === 'builtin-geyser') {
+					toast.info('Restart the Minecraft server once', {
+						description:
+							'Cubel is installing Floodgate on it. Bedrock players can join after that.',
+						duration: 15000
+					});
+				}
 			} else if (module) {
 				await rpcClient.module.updateModule({
 					id: module.id,
@@ -951,6 +968,7 @@
 															<SelectContent>
 																<SelectItem value="tcp">TCP</SelectItem>
 																<SelectItem value="udp">UDP</SelectItem>
+																<SelectItem value="tcp+udp">TCP + UDP</SelectItem>
 																<SelectItem value="minecraft">MINECRAFT</SelectItem>
 																<SelectItem value="http">HTTP</SelectItem>
 															</SelectContent>

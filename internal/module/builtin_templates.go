@@ -16,32 +16,36 @@ func InitBuiltinTemplates(store *storage.Store) error {
 		{
 			ID:             "builtin-geyser",
 			Name:           "Geyser",
-			Description:    "Allows Bedrock Edition players to join Java Edition servers. Requires Floodgate plugin on the server for seamless authentication.",
+			Description:    "Lets Bedrock Edition players join this Java server with their own account. Installs Floodgate on the server: restart it once after adding the module.",
 			Type:           storage.ModuleTemplateTypeBuiltin,
 			DockerImage:    "ghcr.io/joelpcm/cubel-geyser:latest",
 			Category:       "proxy",
-			SupportsProxy:  true,
+			SupportsProxy:  false,
 			RequiresServer: true,
 			Icon:           "users",
 			Ports: []*v1.ModulePort{
-				{Name: "Bedrock", ContainerPort: 19132, HostPort: 0, Protocol: "udp", ProxyEnabled: true},
+				{Name: "Bedrock", ContainerPort: 19132, HostPort: 19132, Protocol: "tcp+udp"},
 			},
-			DefaultAccessUrls: []string{"http://{{host.hostname}}:{{module.ports.Bedrock.host_port}}"},
 			DefaultEnv: `{
 				"PUID": "{{host.uid}}",
 				"PGID": "{{host.gid}}",
 				"OVERWRITE_CONFIG": "false",
 				"BEDROCK_ADDRESS": "0.0.0.0",
 				"BEDROCK_PORT": "{{module.ports.Bedrock.container_port}}",
+				"BEDROCK_PUBLIC_PORT": "{{module.ports.Bedrock.host_port}}",
+				"BEDROCK_ADVERTISE_ADDRESSES": "",
 				"BEDROCK_MOTD1": "GeyserMC",
 				"BEDROCK_MOTD2": "Minecraft Server",
 				"BEDROCK_SERVERNAME": "Geyser",
 				"REMOTE_ADDRESS": "cubel-server-{{server.id}}",
 				"REMOTE_PORT": "25565",
-				"REMOTE_AUTH_TYPE": "offline"
+				"REMOTE_AUTH_TYPE": "floodgate"
 			}`,
-			DefaultVolumes:  `[{"source": "{{server.data_path}}/modules/geyser", "target": "/data", "read_only": false}]`,
-			Documentation:   "Geyser acts as a proxy, translating Bedrock packets to Java packets.",
+			DefaultVolumes: `[
+				{"source": "{{server.data_path}}/modules/geyser", "target": "/data", "read_only": false},
+				{"source": "{{server.data_path}}", "target": "/server", "read_only": true}
+			]`,
+			Documentation:   "Geyser translates between Bedrock and Java. Cubel installs Floodgate on the server so that Bedrock players do not need a Java account, and Geyser reads its key by itself. Restart the server once after adding this module. To play from outside your network, forward the Bedrock port on your router for both TCP and UDP. If players cannot connect, set BEDROCK_ADVERTISE_ADDRESSES to the addresses they use, separated by commas. Works with any version of Paper, Spigot, Purpur, Pufferfish and Folia, where it also installs ViaVersion and ViaBackwards. With Fabric, Quilt and NeoForge the server must have the same Minecraft version as Geyser.",
 			HealthCheckPort: 19132,
 			DefaultMemory:   1024,
 		},

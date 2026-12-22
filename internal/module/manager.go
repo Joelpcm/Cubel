@@ -129,6 +129,12 @@ func (m *Manager) CreateAndStartModule(ctx context.Context, moduleID string, sta
 	// Fetch server config for alias resolution
 	serverConfig, _ := m.store.GetServerConfig(ctx, server.ID)
 
+	if err := m.prepareGeyser(ctx, module, server, serverConfig); err != nil {
+		module.Status = storage.ModuleStatusError
+		m.store.UpdateModule(ctx, module)
+		return err
+	}
+
 	// Fetch sibling modules for inter-module alias resolution
 	siblingModules := make(map[string]*storage.Module)
 	serverModules, err := m.store.ListServerModules(ctx, module.ServerID)
@@ -185,6 +191,13 @@ func (m *Manager) StartModule(ctx context.Context, moduleID string) error {
 			return fmt.Errorf("failed to clear module container ID: %w", err)
 		}
 		return m.CreateAndStartModule(ctx, moduleID, true)
+	}
+
+	if server, err := m.store.GetServer(ctx, module.ServerID); err == nil {
+		serverConfig, _ := m.store.GetServerConfig(ctx, server.ID)
+		if err := m.prepareGeyser(ctx, module, server, serverConfig); err != nil {
+			return err
+		}
 	}
 
 	// Start dependencies first

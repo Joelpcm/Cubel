@@ -112,7 +112,7 @@ message ModulePort {
   int32 container_port = 2;
   // Port number on the host. 0 means auto-allocate.
   int32 host_port = 3;
-  // Protocol: "tcp" or "udp". Defaults to "tcp".
+  // Protocol: "tcp", "udp", "tcp+udp" (never proxied) or a proxy protocol. Defaults to "tcp".
   string protocol = 4;
   // Whether to route traffic through the Cubel proxy.
   bool proxy_enabled = 5;

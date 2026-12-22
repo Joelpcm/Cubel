@@ -28,6 +28,7 @@ export default defineConfig({
 					label: 'Guides',
 					items: [
 						{ label: 'Server Backups', slug: 'guides/backups' },
+						{ label: 'Bedrock Players', slug: 'guides/bedrock' },
 						{
 							label: 'OIDC',
 							items: [

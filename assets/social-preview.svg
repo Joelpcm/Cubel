@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640">
+<rect width="1280" height="640" fill="#1c1917"/>
+<g transform="translate(130 130) scale(0.742)"><polygon points="256,27 458,143.6 458,368.6 256,485.3 54,368.6 54,143.6" fill="#4a2a20" stroke="#4a2a20" stroke-width="50" stroke-linejoin="round"/>
+<polygon points="256.0,27.0 458.0,143.6 458.0,368.6 256.0,485.3 54.0,368.6 54.0,143.6" fill="#2b1210" stroke="#2b1210" stroke-width="34" stroke-linejoin="round"/>
+<polygon points="256.0,27.0 458.0,143.6 256.0,260.3 54.0,143.6" fill="#ffc44d"/>
+<polygon points="54.0,143.6 256.0,260.3 256.0,485.3 54.0,368.6" fill="#f07f3a"/>
+<polygon points="256.0,260.3 458.0,143.6 458.0,368.6 256.0,485.3" fill="#b9442c"/>
+<polygon points="256.0,61.0 399.0,143.6 256.0,226.3 113.0,143.6" fill="#ffd980"/>
+<polygon points="82.3,187.0 227.7,270.9 227.7,313.7 82.3,229.7" fill="#2b1210" stroke="#2b1210" stroke-width="6" stroke-linejoin="round"/>
+<polygon points="187.3,260.0 215.6,276.3 215.6,294.3 187.3,278.0" fill="#6ff0b8"/>
+<polygon points="82.3,251.1 227.7,335.1 227.7,377.8 82.3,293.8" fill="#2b1210" stroke="#2b1210" stroke-width="6" stroke-linejoin="round"/>
+<polygon points="187.3,324.1 215.6,340.4 215.6,358.4 187.3,342.1" fill="#6ff0b8"/>
+<polygon points="82.3,315.2 227.7,399.2 227.7,441.9 82.3,358.0" fill="#2b1210" stroke="#2b1210" stroke-width="6" stroke-linejoin="round"/>
+<polygon points="187.3,388.2 215.6,404.6 215.6,422.6 187.3,406.2" fill="#ffc44d"/>
+</g>
+<g font-family="DejaVu Sans, sans-serif"><text x="590" y="325" font-size="132" font-weight="bold" fill="#fafaf9">Cubel</text>
+<text x="596" y="392" font-size="34" fill="#d6d3d1">Self-hosted Minecraft server panel</text>
+<text x="596" y="446" font-size="28" fill="#ffc44d">Java + Bedrock · Modpacks · Docker</text></g></svg>

@@ -60,6 +60,7 @@
 	import ServerFiles from '$lib/components/files/server-files.svelte';
 	import ServerRouting from '$lib/components/server-routing.svelte';
 	import ServerTasks from '$lib/components/server-tasks.svelte';
+	import ServerPlayers from '$lib/components/server/ServerPlayers.svelte';
 	import ServerBackups from '$lib/components/server/ServerBackups.svelte';
 	import ServerModpack from '$lib/components/server/ServerModpack.svelte';
 	import ServerOperationBanner from '$lib/components/server/ServerOperationBanner.svelte';
@@ -1038,54 +1039,59 @@
 				>
 					<TabsTrigger
 						value="overview"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
+						class="px-2.5 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm 2xl:px-4"
 						>Overview</TabsTrigger
 					>
 					<TabsTrigger
 						value="console"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
+						class="px-2.5 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm 2xl:px-4"
 						>Console</TabsTrigger
 					>
 					<TabsTrigger
 						value="configuration"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
+						class="px-2.5 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm 2xl:px-4"
 						>Config</TabsTrigger
 					>
 					<TabsTrigger
+						value="players"
+						class="px-2.5 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm 2xl:px-4"
+						>Players</TabsTrigger
+					>
+					<TabsTrigger
 						value="mods"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
+						class="px-2.5 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm 2xl:px-4"
 						>Mods</TabsTrigger
 					>
 					{#if hasModpack}
 						<TabsTrigger
 							value="modpack"
-							class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
+							class="px-2.5 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm 2xl:px-4"
 							>Modpack</TabsTrigger
 						>
 					{/if}
 					<TabsTrigger
 						value="modules"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
+						class="px-2.5 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm 2xl:px-4"
 						>Modules</TabsTrigger
 					>
 					<TabsTrigger
 						value="files"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
+						class="px-2.5 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm 2xl:px-4"
 						>Files</TabsTrigger
 					>
 					<TabsTrigger
 						value="backups"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
+						class="px-2.5 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm 2xl:px-4"
 						>Backups</TabsTrigger
 					>
 					<TabsTrigger
 						value="tasks"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
+						class="px-2.5 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm 2xl:px-4"
 						>Tasks</TabsTrigger
 					>
 					<TabsTrigger
 						value="routing"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
+						class="px-2.5 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm 2xl:px-4"
 						>Routing</TabsTrigger
 					>
 				</TabsList>
@@ -1112,6 +1118,10 @@
 
 				<TabsContent value="configuration" class="h-full overflow-y-auto">
 					<ServerConfiguration {server} />
+				</TabsContent>
+
+				<TabsContent value="players" class="h-full overflow-y-auto">
+					<ServerPlayers {server} active={activeTab === 'players'} />
 				</TabsContent>
 
 				<TabsContent value="mods" class="h-full">

@@ -28,6 +28,8 @@ export default defineConfig({
 					label: 'Guides',
 					items: [
 						{ label: 'Modpacks', slug: 'guides/modpacks' },
+						{ label: 'Players', slug: 'guides/players' },
+						{ label: 'Moving a Server to Cubel', slug: 'guides/import' },
 						{ label: 'Server Backups', slug: 'guides/backups' },
 						{ label: 'Bedrock Players', slug: 'guides/bedrock' },
 						{

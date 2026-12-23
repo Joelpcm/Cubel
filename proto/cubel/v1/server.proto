@@ -43,6 +43,10 @@ service ServerService {
   rpc UpdateServerModpack(UpdateServerModpackRequest) returns (UpdateServerModpackResponse);
   // Get the running or last background operation of a server
   rpc GetServerOperation(GetServerOperationRequest) returns (GetServerOperationResponse);
+  // Read an uploaded archive of an existing server, to create one from it
+  rpc AnalyzeServerImport(AnalyzeServerImportRequest) returns (AnalyzeServerImportResponse);
+  // Delete an uploaded archive that is not going to be used
+  rpc DiscardServerImport(DiscardServerImportRequest) returns (DiscardServerImportResponse);
 }
 
 // Server list options
@@ -130,6 +134,7 @@ message CreateServerRequest {
   bool use_base_url = 16;
   repeated AdditionalPort additional_ports = 17;
   DockerOverrides docker_overrides = 18;
+  string import_session_id = 19; // Upload session of an analyzed archive to create the server from
 }
 
 // Created server instance
@@ -237,13 +242,14 @@ message UploadToMCLogsResponse {
 // Long task running on a server: backup, restore or modpack update
 message ServerOperation {
   string id = 1;
-  string kind = 2; // backup, restore or modpack-update
+  string kind = 2; // backup, restore, modpack-update or modpack-repair
   string stage = 3; // Readable description of the current step
   bool running = 4;
   string error = 5; // Why it failed, empty while running or on success
   string backup_name = 6; // Backup made by this operation, if any
   google.protobuf.Timestamp started_at = 7;
   google.protobuf.Timestamp finished_at = 8;
+  string notes = 9; // Something to know about the result
 }
 
 // Request the last operation of a server
@@ -300,3 +306,30 @@ message UpdateServerModpackRequest {
 message UpdateServerModpackResponse {
   ServerOperation operation = 1;
 }
+
+// Read an uploaded server archive
+message AnalyzeServerImportRequest {
+  string upload_session_id = 1;
+}
+
+// What the archive contains
+message AnalyzeServerImportResponse {
+  string name = 1; // Suggested name
+  ModLoader mod_loader = 2;
+  string loader_version = 3;
+  string mc_version = 4; // Empty when unknown
+  bool has_world = 5;
+  int32 mod_count = 6;
+  int32 plugin_count = 7;
+  int32 file_count = 8;
+  int32 max_players = 9; // 0 when unknown
+  repeated string warnings = 10;
+}
+
+// Delete an uploaded server archive
+message DiscardServerImportRequest {
+  string upload_session_id = 1;
+}
+
+// Archive deleted
+message DiscardServerImportResponse {}

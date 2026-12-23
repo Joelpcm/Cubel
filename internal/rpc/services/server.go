@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -32,6 +34,7 @@ import (
 	"github.com/Joelpcm/cubel/pkg/logger"
 	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
 	"github.com/Joelpcm/cubel/pkg/proto/cubel/v1/cubelv1connect"
+	"github.com/Joelpcm/cubel/pkg/upload"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -54,10 +57,12 @@ type ServerService struct {
 	backups          *backup.Manager
 	operations       *operation.Tracker
 	enforcer         *rbac.Enforcer
+	uploads          *upload.Manager
+	importsBusy      sync.Map // Upload sessions being read or used
 }
 
 // NewServerService creates a new server service
-func NewServerService(store *storage.Store, docker *docker.Client, sender *command.Sender, config *config.Config, proxy *proxy.Manager, logStreamer *logger.LogStreamer, metricsCollector *metrics.Collector, moduleManager *module.Manager, bus *events.Bus, backups *backup.Manager, operations *operation.Tracker, enforcer *rbac.Enforcer, log *logger.Logger) *ServerService {
+func NewServerService(store *storage.Store, docker *docker.Client, sender *command.Sender, config *config.Config, proxy *proxy.Manager, logStreamer *logger.LogStreamer, metricsCollector *metrics.Collector, moduleManager *module.Manager, bus *events.Bus, backups *backup.Manager, operations *operation.Tracker, enforcer *rbac.Enforcer, uploads *upload.Manager, log *logger.Logger) *ServerService {
 	return &ServerService{
 		store:            store,
 		docker:           docker,
@@ -72,6 +77,7 @@ func NewServerService(store *storage.Store, docker *docker.Client, sender *comma
 		backups:          backups,
 		operations:       operations,
 		enforcer:         enforcer,
+		uploads:          uploads,
 	}
 }
 
@@ -377,6 +383,22 @@ func (s *ServerService) CreateServer(ctx context.Context, req *connect.Request[v
 	// Convert mod loader from proto
 	modLoader := protoModLoaderToDB(msg.ModLoader)
 
+	// Create the server from the files of an existing one
+	var imported *stagedImport
+	if msg.ImportSessionId != "" {
+		if msg.ModpackId != "" {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("choose either a modpack or an existing server"))
+		}
+		release, err := s.claimImport(msg.ImportSessionId)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		if imported, err = s.loadImport(msg.ImportSessionId); err != nil {
+			return nil, err
+		}
+	}
+
 	var pinnedVersion *indexers.ModpackFile
 
 	// If modpack is selected, load it and derive settings
@@ -607,6 +629,13 @@ func (s *ServerService) CreateServer(ctx context.Context, req *connect.Request[v
 		}
 	}
 
+	if imported != nil {
+		if err := imported.moveTo(server.DataPath); err != nil {
+			s.log.Error("Failed to place the files of an imported server: %v", err)
+			return nil, connect.NewError(connect.CodeInternal, errors.New("failed to move the files of the server"))
+		}
+	}
+
 	// Create data directory
 	if err := os.MkdirAll(server.DataPath, 0755); err != nil {
 		s.log.Error("Failed to create data directory: %v", err)
@@ -624,6 +653,13 @@ func (s *ServerService) CreateServer(ctx context.Context, req *connect.Request[v
 	if err != nil {
 		s.log.Error("Failed to get server config: %v", err)
 		serverConfig = s.store.CreateDefaultServerConfig(server.ID)
+	}
+
+	if imported != nil {
+		imported.applySettings(server, serverConfig)
+		if err := s.store.UpdateServer(ctx, server); err != nil {
+			s.log.Error("Failed to save the imported server: %v", err)
+		}
 	}
 
 	// Set memory configuration
@@ -742,6 +778,7 @@ func (s *ServerService) CreateServer(ctx context.Context, req *connect.Request[v
 					s.log.Error("Failed to update proxy route for newly created server: %v", err)
 				}
 			}
+			go s.repairPackOnCrash(server.ID)
 		} else {
 			// Update status to stopped once container is ready
 			server.Status = storage.StatusStopped
@@ -1165,6 +1202,8 @@ func (s *ServerService) StartServer(ctx context.Context, req *connect.Request[v1
 			ServerID: server.ID,
 		})
 	}
+
+	go s.repairPackOnCrash(server.ID)
 
 	return connect.NewResponse(&v1.StartServerResponse{
 		Status: "starting",

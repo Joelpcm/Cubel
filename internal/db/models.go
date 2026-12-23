@@ -270,6 +270,9 @@ type ServerConfig struct {
 
 	// Forge Configuration
 	ForgeVersion      *string `json:"forgeVersion" env:"FORGE_VERSION" default:"" desc:"Specific Forge version to install" input:"text" label:"Forge Version"`
+	NeoForgeVersion   *string `json:"neoForgeVersion" env:"NEOFORGE_VERSION" default:"" desc:"Specific NeoForge version to install (empty for the newest)" input:"text" label:"NeoForge Version"`
+	FabricLoader      *string `json:"fabricLoaderVersion" env:"FABRIC_LOADER_VERSION" default:"" desc:"Specific Fabric loader version to install (empty for the newest)" input:"text" label:"Fabric Loader Version"`
+	QuiltLoader       *string `json:"quiltLoaderVersion" env:"QUILT_LOADER_VERSION" default:"" desc:"Specific Quilt loader version to install (empty for the newest)" input:"text" label:"Quilt Loader Version"`
 	ForgeInstaller    *string `json:"forgeInstaller" env:"FORGE_INSTALLER" default:"" desc:"Path to pre-downloaded Forge installer" input:"text" label:"Forge Installer"`
 	ForgeInstallerURL *string `json:"forgeInstallerUrl" env:"FORGE_INSTALLER_URL" default:"" desc:"URL to download Forge installer" input:"text" label:"Forge Installer URL"`
 

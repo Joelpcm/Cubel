@@ -1,0 +1,31 @@
+---
+title: Players
+description: See who is playing, how they are doing, and manage them
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The **Players** tab of a server shows who is online: their face, health, food, level, game mode, position, ping and how long they have been connected. Below are the players who have been on the server before, with the state in which they left.
+
+## What you can do
+
+Open the menu of a player to:
+
+- Send them a private message
+- Heal or feed them
+- Change their game mode, or teleport them to another player
+- Make them operator, or add them to the whitelist
+- Kill, kick or ban them, with an optional reason
+
+Everything is run as a normal command, so it also appears in the **Console** tab. It needs the permission to send commands to the server.
+
+## When something is missing
+
+- **Health and position** need Minecraft 1.13 or newer.
+- **Ping** is measured on the connection of each player. It is not shown for Bedrock players, or when the server is behind a proxy.
+- **Connected time** is not known for the players who were already online when Cubel started.
+- **Faces** come from the skin of the player's account, and take a few seconds to appear the first time.
+
+<Aside type="note">
+Bedrock players have their own whitelist, kept by Floodgate. Cubel can add and remove them, but not show whether they are in it.
+</Aside>

@@ -15,6 +15,7 @@
 		CardTitle
 	} from '$lib/components/ui/card';
 	import { ExternalLink, Loader2 } from '@lucide/svelte';
+	import KeptSettings from './KeptSettings.svelte';
 	import { ServerStatus, type Server } from '$lib/proto/cubel/v1/common_pb';
 	import type {
 		GetServerModpackResponse,
@@ -212,8 +213,9 @@
 						</Select>
 						{#if choice === FOLLOW_LATEST}
 							<p class="text-sm text-muted-foreground">
-								The server updates itself every time it starts, without making a backup. Players who
-								have not updated will not be able to join.
+								The server updates itself every time it starts, without making a backup or putting
+								back the settings you changed. Players who have not updated will not be able to
+								join.
 							</p>
 						{/if}
 					</div>
@@ -233,7 +235,7 @@
 					</div>
 
 					<p class="text-sm text-muted-foreground">
-						The new version can replace settings of the mods that you have edited.
+						The new version replaces the settings of the mods, except the ones in the list below.
 						{#if server.status !== ServerStatus.STOPPED}
 							The server will restart, so players will be disconnected.
 						{/if}
@@ -258,3 +260,7 @@
 		{/if}
 	</CardContent>
 </Card>
+
+{#if pack?.hasModpack}
+	<KeptSettings {server} {active} busy={!!operation?.running} />
+{/if}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -373,4 +374,23 @@ func GetProtocolVersion(mcVersion string) int {
 
 	// Return -1 for unknown versions - servers accept this for status pings
 	return -1
+}
+
+// CompareVersions compares two release versions such as 1.21.1 or 26.1 number by
+// number. Anything that is not a number counts as 0.
+func CompareVersions(a, b string) int {
+	first, second := strings.Split(a, "."), strings.Split(b, ".")
+	for i := range max(len(first), len(second)) {
+		var x, y int
+		if i < len(first) {
+			x, _ = strconv.Atoi(first[i])
+		}
+		if i < len(second) {
+			y, _ = strconv.Atoi(second[i])
+		}
+		if x != y {
+			return x - y
+		}
+	}
+	return 0
 }

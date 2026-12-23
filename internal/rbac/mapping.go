@@ -56,6 +56,12 @@ var ProcedurePermissions = map[string]ProcedurePermission{
 	"/cubel.v1.ServerService/GetServerModpack":     {Resource: ResourceServers, Action: ActionRead, ObjectIDField: "id"},
 	"/cubel.v1.ServerService/UpdateServerModpack":  {Resource: ResourceServers, Action: ActionUpdate, ObjectIDField: "id"},
 	"/cubel.v1.ServerService/GetServerOperation":   {Resource: ResourceServers, Action: ActionRead, ObjectIDField: "id"},
+	"/cubel.v1.ServerService/AnalyzeServerImport":  {Resource: ResourceServers, Action: ActionCreate},
+	"/cubel.v1.ServerService/DiscardServerImport":  {Resource: ResourceServers, Action: ActionCreate},
+
+	// ── PlayerService ──────────────────────────────────────────────────
+	"/cubel.v1.PlayerService/ListPlayers":     {Resource: ResourceServers, Action: ActionRead, ObjectIDField: "server_id"},
+	"/cubel.v1.PlayerService/RunPlayerAction": {Resource: ResourceServers, Action: ActionCommand, ObjectIDField: "server_id"},
 
 	// ── BackupService ──────────────────────────────────────────────────
 	"/cubel.v1.BackupService/ListBackups":        {Resource: ResourceBackups, Action: ActionRead, ObjectIDField: "server_id"},
@@ -93,6 +99,11 @@ var ProcedurePermissions = map[string]ProcedurePermission{
 	"/cubel.v1.FileService/DownloadArchive":     {Resource: ResourceFiles, Action: ActionRead, ObjectIDField: "server_id"},
 	"/cubel.v1.FileService/InitFileDownload":    {Resource: ResourceFiles, Action: ActionRead, ObjectIDField: "server_id"},
 	"/cubel.v1.FileService/GetExtractionStatus": {Resource: ResourceFiles, Action: ActionRead},
+	"/cubel.v1.FileService/ListKeptSettings":    {Resource: ResourceFiles, Action: ActionRead, ObjectIDField: "server_id"},
+	"/cubel.v1.FileService/KeepSetting":         {Resource: ResourceFiles, Action: ActionUpdate, ObjectIDField: "server_id"},
+	"/cubel.v1.FileService/ForgetSetting":       {Resource: ResourceFiles, Action: ActionUpdate, ObjectIDField: "server_id"},
+	"/cubel.v1.FileService/ListSettingsFiles":   {Resource: ResourceFiles, Action: ActionRead, ObjectIDField: "server_id"},
+	"/cubel.v1.FileService/ListFileSettings":    {Resource: ResourceFiles, Action: ActionRead, ObjectIDField: "server_id"},
 
 	// ── ModService ─────────────────────────────────────────────────────
 	"/cubel.v1.ModService/ListMods":          {Resource: ResourceMods, Action: ActionRead, ObjectIDField: "server_id"},

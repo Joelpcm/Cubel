@@ -47,6 +47,7 @@ const timestampFormat = "20060102-150405"
 // CommandSender runs console commands on a server.
 type CommandSender interface {
 	SendCommand(ctx context.Context, serverID string, command string) (string, error)
+	SendCommands(ctx context.Context, serverID string, commands []string, timeout time.Duration) ([]string, error)
 }
 
 // Metadata is stored in the comment of the zip file.
@@ -287,12 +288,19 @@ func (m *Manager) Get(server *storage.Server, name string) (*Info, error) {
 	}
 
 	info := &Info{Name: name, Path: file, Size: stat.Size(), CreatedAt: stat.ModTime()}
+	info.Metadata = ReadMetadata(file)
+	return info, nil
+}
+
+// ReadMetadata returns what a backup says about itself. It is empty for the
+// backups of older versions and for any other archive.
+func ReadMetadata(file string) Metadata {
+	var meta Metadata
 	if zr, err := zip.OpenReader(file); err == nil {
-		// Archives from older versions have no comment
-		json.Unmarshal([]byte(zr.Comment), &info.Metadata)
+		json.Unmarshal([]byte(zr.Comment), &meta)
 		zr.Close()
 	}
-	return info, nil
+	return meta
 }
 
 // Delete removes a backup.
@@ -367,7 +375,8 @@ func (m *Manager) pauseWorldSaves(ctx context.Context, server *storage.Server) f
 		return func() {}
 	}
 
-	if _, err := m.sender.SendCommand(ctx, server.ID, "save-all flush"); err != nil {
+	// It answers when everything is on disk, which takes a while in big worlds
+	if _, err := m.sender.SendCommands(ctx, server.ID, []string{"save-all flush"}, 5*time.Minute); err != nil {
 		m.log.Warn("Backup: failed to flush world saves on server %s: %v", server.Name, err)
 	} else {
 		// Give the server a moment to finish writing chunks to disk

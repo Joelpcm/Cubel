@@ -34,6 +34,16 @@ service FileService {
   rpc InitFileDownload(InitFileDownloadRequest) returns (InitFileDownloadResponse);
   // Poll extraction progress
   rpc GetExtractionStatus(GetExtractionStatusRequest) returns (GetExtractionStatusResponse);
+  // List the mod settings that are put back after changing the modpack version
+  rpc ListKeptSettings(ListKeptSettingsRequest) returns (ListKeptSettingsResponse);
+  // Keep the current value of a setting, or a new one
+  rpc KeepSetting(KeepSettingRequest) returns (KeepSettingResponse);
+  // Stop keeping a setting
+  rpc ForgetSetting(ForgetSettingRequest) returns (ForgetSettingResponse);
+  // List the files of the server that hold settings
+  rpc ListSettingsFiles(ListSettingsFilesRequest) returns (ListSettingsFilesResponse);
+  // List the settings in a file
+  rpc ListFileSettings(ListFileSettingsRequest) returns (ListFileSettingsResponse);
 }
 
 // File metadata and tree
@@ -218,4 +228,61 @@ message InitFileDownloadResponse {
   string session_id = 1;
   string filename = 2;
   int64 total_size = 3;
+}
+
+// A value in a settings file
+message FileSetting {
+  string file = 1; // Path in the server directory
+  string key = 2;
+  string value = 3; // Text is quoted
+}
+
+// Request the kept settings of a server
+message ListKeptSettingsRequest {
+  string server_id = 1;
+}
+
+// Kept settings of a server
+message ListKeptSettingsResponse {
+  repeated FileSetting settings = 1;
+}
+
+// Keep a setting
+message KeepSettingRequest {
+  string server_id = 1;
+  FileSetting setting = 2;
+}
+
+// Setting kept
+message KeepSettingResponse {}
+
+// Stop keeping a setting
+message ForgetSettingRequest {
+  string server_id = 1;
+  string file = 2;
+  string key = 3;
+}
+
+// Setting forgotten
+message ForgetSettingResponse {}
+
+// Request the settings files of a server
+message ListSettingsFilesRequest {
+  string server_id = 1;
+}
+
+// Settings files of a server
+message ListSettingsFilesResponse {
+  repeated string files = 1;
+}
+
+// Request the settings in a file
+message ListFileSettingsRequest {
+  string server_id = 1;
+  string file = 2;
+}
+
+// Settings in a file
+message ListFileSettingsResponse {
+  repeated FileSetting settings = 1;
 }

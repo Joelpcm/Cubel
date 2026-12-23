@@ -15,6 +15,7 @@ const (
 	KindBackup        = "backup"
 	KindRestore       = "restore"
 	KindModpackUpdate = "modpack-update"
+	KindModpackRepair = "modpack-repair"
 )
 
 // ErrBusy is returned when the server already has an operation running.
@@ -29,6 +30,7 @@ type Operation struct {
 	Running    bool
 	Error      string
 	BackupName string
+	Notes      string
 	StartedAt  time.Time
 	FinishedAt time.Time
 
@@ -109,6 +111,11 @@ func (h *Handle) Stage(stage string) {
 // SetBackup records the backup made by the operation.
 func (h *Handle) SetBackup(name string) {
 	h.update(func(op *Operation) { op.BackupName = name })
+}
+
+// SetNotes adds something to know about the result.
+func (h *Handle) SetNotes(notes string) {
+	h.update(func(op *Operation) { op.Notes = notes })
 }
 
 // Unlock allows starting and stopping the server again before finishing.

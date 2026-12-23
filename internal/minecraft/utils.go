@@ -180,7 +180,8 @@ func GetTPSCommand(modLoader models.ModLoader) string {
 	// Determine TPS command based on modloader
 	switch modLoader {
 	case models.ModLoaderPaper, models.ModLoaderFolia, models.ModLoaderPurpur, models.ModLoaderSpigot, models.ModLoaderBukkit, models.ModLoaderPufferfish:
-		return "tps"
+		// Recent versions of Paper answer "tps" to the console but not to RCON
+		return "tps ?? minecraft:tick query"
 	case models.ModLoaderForge:
 		return "forge tps"
 	case models.ModLoaderNeoForge:

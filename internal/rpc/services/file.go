@@ -15,6 +15,7 @@ import (
 	"connectrpc.com/connect"
 	storage "github.com/Joelpcm/cubel/internal/db"
 	"github.com/Joelpcm/cubel/internal/docker"
+	"github.com/Joelpcm/cubel/internal/keptsettings"
 	"github.com/Joelpcm/cubel/pkg/download"
 	"github.com/Joelpcm/cubel/pkg/files"
 	"github.com/Joelpcm/cubel/pkg/logger"
@@ -237,10 +238,20 @@ func (s *FileService) UpdateFile(ctx context.Context, req *connect.Request[v1.Up
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to create directory"))
 	}
 
+	previous, previousErr := readSettingsFile(server, fullPath, msg.Path)
+
 	// Write file
 	if err := os.WriteFile(fullPath, msg.Content, 0644); err != nil {
 		s.log.Error("Failed to write file: %v", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to update file"))
+	}
+
+	// A modpack replaces its settings files when it is updated: remember what
+	// the user has changed in them
+	if previousErr == nil {
+		if err := keptsettings.RecordEdit(server.DataPath, msg.Path, previous, msg.Content); err != nil {
+			s.log.Warn("Failed to remember the changes to %s of server %s: %v", msg.Path, server.Name, err)
+		}
 	}
 
 	return connect.NewResponse(&v1.UpdateFileResponse{
@@ -824,4 +835,103 @@ func (s *FileService) listDirectoryTree(path, basePath string, depth, maxDepth i
 	}
 
 	return lsFiles, nil
+}
+
+// readSettingsFile reads a file whose changes must be remembered. It fails for
+// any other.
+func readSettingsFile(server *storage.Server, fullPath, path string) ([]byte, error) {
+	switch server.ModLoader {
+	case storage.ModLoaderModrinth, storage.ModLoaderAutoCurseForge:
+	default:
+		return nil, keptsettings.ErrUnsupported
+	}
+	if _, err := keptsettings.Clean(path); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(fullPath)
+}
+
+func settingToProto(s keptsettings.Setting) *v1.FileSetting {
+	return &v1.FileSetting{File: s.File, Key: s.Key, Value: s.Value}
+}
+
+func (s *FileService) settingsServer(ctx context.Context, id string) (*storage.Server, error) {
+	server, err := s.store.GetServer(ctx, id)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("server not found"))
+	}
+	return server, nil
+}
+
+// ListKeptSettings lists the settings that survive a change of modpack version
+func (s *FileService) ListKeptSettings(ctx context.Context, req *connect.Request[v1.ListKeptSettingsRequest]) (*connect.Response[v1.ListKeptSettingsResponse], error) {
+	server, err := s.settingsServer(ctx, req.Msg.ServerId)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := keptsettings.List(server.DataPath)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	resp := &v1.ListKeptSettingsResponse{}
+	for _, setting := range settings {
+		resp.Settings = append(resp.Settings, settingToProto(setting))
+	}
+	return connect.NewResponse(resp), nil
+}
+
+// KeepSetting adds a setting to those that survive a change of version
+func (s *FileService) KeepSetting(ctx context.Context, req *connect.Request[v1.KeepSettingRequest]) (*connect.Response[v1.KeepSettingResponse], error) {
+	server, err := s.settingsServer(ctx, req.Msg.ServerId)
+	if err != nil {
+		return nil, err
+	}
+	setting := req.Msg.Setting
+	err = keptsettings.Keep(server.DataPath, []keptsettings.Setting{{File: setting.GetFile(), Key: setting.GetKey(), Value: setting.GetValue()}})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	return connect.NewResponse(&v1.KeepSettingResponse{}), nil
+}
+
+// ForgetSetting removes a setting from those that survive a change of version
+func (s *FileService) ForgetSetting(ctx context.Context, req *connect.Request[v1.ForgetSettingRequest]) (*connect.Response[v1.ForgetSettingResponse], error) {
+	server, err := s.settingsServer(ctx, req.Msg.ServerId)
+	if err != nil {
+		return nil, err
+	}
+	if err := keptsettings.Forget(server.DataPath, req.Msg.File, req.Msg.Key); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&v1.ForgetSettingResponse{}), nil
+}
+
+// ListSettingsFiles lists the files whose settings can be kept
+func (s *FileService) ListSettingsFiles(ctx context.Context, req *connect.Request[v1.ListSettingsFilesRequest]) (*connect.Response[v1.ListSettingsFilesResponse], error) {
+	server, err := s.settingsServer(ctx, req.Msg.ServerId)
+	if err != nil {
+		return nil, err
+	}
+	found, err := keptsettings.Files(server.DataPath)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to read the server directory"))
+	}
+	return connect.NewResponse(&v1.ListSettingsFilesResponse{Files: found}), nil
+}
+
+// ListFileSettings lists the settings in a file with their current values
+func (s *FileService) ListFileSettings(ctx context.Context, req *connect.Request[v1.ListFileSettingsRequest]) (*connect.Response[v1.ListFileSettingsResponse], error) {
+	server, err := s.settingsServer(ctx, req.Msg.ServerId)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := keptsettings.Values(server.DataPath, req.Msg.File)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("the settings of this file cannot be read: %w", err))
+	}
+	resp := &v1.ListFileSettingsResponse{}
+	for _, setting := range settings {
+		resp.Settings = append(resp.Settings, settingToProto(setting))
+	}
+	return connect.NewResponse(resp), nil
 }

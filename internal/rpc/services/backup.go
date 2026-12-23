@@ -264,6 +264,7 @@ func operationToProto(op operation.Operation) *v1.ServerOperation {
 		Running:    op.Running,
 		Error:      op.Error,
 		BackupName: op.BackupName,
+		Notes:      op.Notes,
 		StartedAt:  timestamppb.New(op.StartedAt),
 	}
 	if !op.Running {

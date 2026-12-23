@@ -25,7 +25,9 @@ It is an independent continuation of [DiscoPanel](https://github.com/discohaus/d
 
 - **Docker-powered**: vanilla, modded, different versions, side by side without conflicts
 - **Smart proxy**: players connect through custom hostnames with a single open port
-- **Modpacks**: install them from Modrinth or CurseForge, change their version from the panel and go back if it goes wrong ([guide](docs/cubel/src/content/docs/guides/modpacks.mdx))
+- **Modpacks**: install them from Modrinth or CurseForge, change their version from the panel without losing your settings, and go back if it goes wrong ([guide](docs/cubel/src/content/docs/guides/modpacks.mdx))
+- **Players**: faces, health, position and ping of everyone online, with the usual commands one click away ([guide](docs/cubel/src/content/docs/guides/players.mdx))
+- **Bring your server**: create one from the files of an existing server ([guide](docs/cubel/src/content/docs/guides/import.mdx))
 - **Backups**: by hand, on a schedule or before each modpack change, and restored with one button ([guide](docs/cubel/src/content/docs/guides/backups.mdx))
 - **Auto-everything**: auto-start, auto-stop, auto-pause, scheduled tasks and backups
 - **API**: everything the web does is available through a documented API (see `proto/cubel/v1`)
@@ -289,6 +291,6 @@ Cubel is free for noncommercial use: [PolyForm Noncommercial 1.0.0](LICENSE) wit
 
 This table is only a summary: the [LICENSE](LICENSE) file is what applies. For anything else, open an issue and ask for permission.
 
-The parts that come from DiscoPanel are © 2025 Nicholas W. Heyer and remain under the [MIT License](LICENSE-DISCOPANEL).
+The parts that come from DiscoPanel are © 2025 Nicholas W. Heyer and remain under the [MIT License](LICENSE-DISCOPANEL). That includes the editor of mod settings (`pkg/configedit`), written by [soitswxlfee](https://github.com/soitswxlfee) for DiscoPanel.
 
 Cubel is not an official Minecraft product. It is not approved by or associated with Mojang or Microsoft.

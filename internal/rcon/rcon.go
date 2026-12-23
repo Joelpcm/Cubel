@@ -8,29 +8,42 @@ import (
 )
 
 type rconResult struct {
-	output string
-	err    error
+	outputs []string
+	err     error
 }
 
-func SendCommand(ctx context.Context, RCONHost string, RCONPort int, RCONPassword string, command string) (string, error) {
-	// initialize Client
-	rconClient := rcon.NewClient(fmt.Sprintf("rcon://%s:%d", RCONHost, RCONPort), RCONPassword)
-
-	// run Command in a goroutine to allow for timeout handling
+// SendCommands runs commands one after another over one connection.
+func SendCommands(ctx context.Context, RCONHost string, RCONPort int, RCONPassword string, commands []string) ([]string, error) {
+	// Run the commands in a goroutine to allow for timeout handling
 	resultCh := make(chan rconResult, 1)
 	go func() {
-		output, sendErr := rconClient.Send(command)
-		resultCh <- rconResult{output: output, err: sendErr}
+		conn, err := rcon.Dial(fmt.Sprintf("rcon://%s:%d", RCONHost, RCONPort), RCONPassword)
+		if err != nil {
+			resultCh <- rconResult{err: fmt.Errorf("failed to establish connection: %w", err)}
+			return
+		}
+		defer conn.Close()
+
+		outputs := make([]string, 0, len(commands))
+		for _, command := range commands {
+			if ctx.Err() != nil {
+				return
+			}
+			output, err := conn.SendCommand(command)
+			if err != nil {
+				resultCh <- rconResult{err: err}
+				return
+			}
+			outputs = append(outputs, output)
+		}
+		resultCh <- rconResult{outputs: outputs}
 	}()
 
-	// wait for either the command result or a timeout
+	// Wait for either the results or a timeout
 	select {
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return nil, ctx.Err()
 	case result := <-resultCh:
-		if result.err != nil {
-			return "", result.err
-		}
-		return result.output, nil
+		return result.outputs, result.err
 	}
 }

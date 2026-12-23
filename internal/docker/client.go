@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -11,6 +12,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -360,6 +364,85 @@ func ApplyOverrides(overrides *v1.DockerOverrides, config *container.Config, hos
 }
 
 func (c *Client) CreateContainer(ctx context.Context, server *models.Server, serverConfig *models.ServerConfig) (string, error) {
+	return c.createServerContainer(ctx, server, serverConfig, false)
+}
+
+// RunSetup installs or updates the files of a stopped server without starting
+// the game. If it fails, the error includes the reason given by the installer.
+func (c *Client) RunSetup(ctx context.Context, server *models.Server, serverConfig *models.ServerConfig) error {
+	// One may be left from an installation that was interrupted
+	c.RemoveContainer(ctx, setupContainerName(server.ID))
+
+	containerID, err := c.createServerContainer(ctx, server, serverConfig, true)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		cleanCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := c.RemoveContainer(cleanCtx, containerID); err != nil {
+			c.log.Warn("Failed to remove the setup container of server %s: %v", server.Name, err)
+		}
+	}()
+
+	done, failed := c.docker.ContainerWait(ctx, containerID, container.WaitConditionNextExit)
+	if err := c.docker.ContainerStart(ctx, containerID, container.StartOptions{}); err != nil {
+		return err
+	}
+	select {
+	case err := <-failed:
+		return err
+	case result := <-done:
+		if result.StatusCode == 0 {
+			return nil
+		}
+		reason := c.lastError(ctx, containerID)
+		if reason == "" {
+			reason = fmt.Sprintf("the installer ended with code %d", result.StatusCode)
+		}
+		return errors.New(reason)
+	}
+}
+
+func setupContainerName(serverID string) string {
+	return "cubel-setup-" + serverID
+}
+
+var terminalCodes = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
+
+// RecentLogs returns the last lines that a container has written, without colors.
+func (c *Client) RecentLogs(ctx context.Context, containerID string, lines int) (string, error) {
+	logs, err := c.docker.ContainerLogs(ctx, containerID, container.LogsOptions{ShowStdout: true, ShowStderr: true, Tail: strconv.Itoa(lines)})
+	if err != nil {
+		return "", err
+	}
+	defer logs.Close()
+	data, err := io.ReadAll(io.LimitReader(logs, 4<<20))
+	if err != nil {
+		return "", err
+	}
+	return terminalCodes.ReplaceAllString(string(data), ""), nil
+}
+
+// lastError returns the last line of a container's log that reports an error.
+func (c *Client) lastError(ctx context.Context, containerID string) string {
+	logs, err := c.RecentLogs(ctx, containerID, 200)
+	if err != nil {
+		return ""
+	}
+	last := ""
+	for line := range strings.SplitSeq(logs, "\n") {
+		if i := strings.Index(line, "ERROR"); i >= 0 {
+			last = strings.TrimSpace(strings.TrimLeft(line[i+len("ERROR"):], " ]:"))
+		}
+	}
+	if len(last) > 400 {
+		last = last[:400]
+	}
+	return last
+}
+
+func (c *Client) createServerContainer(ctx context.Context, server *models.Server, serverConfig *models.ServerConfig, setupOnly bool) (string, error) {
 	// Use server's DockerImage if specified, otherwise determine based on version and loader
 	var imageName string
 	if server.DockerImage != "" {
@@ -483,6 +566,14 @@ func (c *Client) CreateContainer(ctx context.Context, server *models.Server, ser
 	// Apply docker overrides
 	ApplyOverrides(server.DockerOverrides, config, hostConfig)
 
+	name := fmt.Sprintf("cubel-server-%s", server.ID)
+	if setupOnly {
+		name = setupContainerName(server.ID)
+		config.Env = append(slices.DeleteFunc(config.Env, func(e string) bool { return strings.HasPrefix(e, "SETUP_ONLY=") }), "SETUP_ONLY=true")
+		hostConfig.PortBindings = nil
+		hostConfig.RestartPolicy = container.RestartPolicy{Name: container.RestartPolicyDisabled}
+	}
+
 	// Network configuration
 	networkConfig := &network.NetworkingConfig{}
 	if c.config.NetworkName != "" && hostConfig.NetworkMode == "" {
@@ -492,8 +583,7 @@ func (c *Client) CreateContainer(ctx context.Context, server *models.Server, ser
 	}
 
 	resp, err := c.docker.ContainerCreate(
-		ctx, config, hostConfig, networkConfig, nil,
-		fmt.Sprintf("cubel-server-%s", server.ID),
+		ctx, config, hostConfig, networkConfig, nil, name,
 	)
 	if err != nil {
 		return "", fmt.Errorf("failed to create container: %w", err)

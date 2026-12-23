@@ -18,7 +18,16 @@ import (
 	"github.com/mholt/archives"
 )
 
+// FindWorldDir returns the world of a server: the one in its settings, or else
+// the first folder called "world".
 func FindWorldDir(dataDir string) (string, error) {
+	if name := configuredWorld(dataDir); name != "" {
+		dir := filepath.Join(dataDir, name)
+		if _, err := os.Stat(filepath.Join(dir, "level.dat")); err == nil {
+			return dir, nil
+		}
+	}
+
 	var worldDir string
 
 	err := filepath.WalkDir(dataDir, func(path string, d fs.DirEntry, err error) error {
@@ -57,6 +66,23 @@ func FindWorldDir(dataDir string) (string, error) {
 	}
 
 	return worldDir, nil
+}
+
+// configuredWorld reads the name of the world from server.properties.
+func configuredWorld(dataDir string) string {
+	data, err := os.ReadFile(filepath.Join(dataDir, "server.properties"))
+	if err != nil {
+		return ""
+	}
+	for line := range strings.Lines(string(data)) {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "level-name="); ok {
+			name = strings.ReplaceAll(name, `\`, "")
+			if filepath.IsLocal(name) && filepath.Clean(name) != "." {
+				return name
+			}
+		}
+	}
+	return ""
 }
 
 // Returns the server's world directory along with any sibling world dirs

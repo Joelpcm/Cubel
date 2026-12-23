@@ -16,7 +16,8 @@
 	const titles: Record<string, string> = {
 		backup: 'Backup',
 		restore: 'Restore',
-		'modpack-update': 'Modpack change'
+		'modpack-update': 'Modpack change',
+		'modpack-repair': 'Modpack repair'
 	};
 
 	let dismissed = $state('');
@@ -109,5 +110,23 @@
 				<X class="h-4 w-4" />
 			</Button>
 		</div>
+	</div>
+{:else if operation?.notes && operation.id !== dismissed}
+	<div
+		class="mb-4 flex shrink-0 items-center gap-3 rounded-lg border border-border bg-muted/40 p-3 text-sm"
+		role="status"
+	>
+		<div class="min-w-0 flex-1 break-words">
+			<span class="font-medium">{title} finished.</span>
+			{operation.notes}
+		</div>
+		<Button
+			size="icon"
+			variant="ghost"
+			aria-label="Dismiss"
+			onclick={() => (dismissed = operation?.id ?? '')}
+		>
+			<X class="h-4 w-4" />
+		</Button>
 	</div>
 {/if}

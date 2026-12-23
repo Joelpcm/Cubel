@@ -17,7 +17,10 @@
 	import { Separator } from '$lib/components/ui/separator';
 	import { rpcClient } from '$lib/api/rpc-client';
 	import { toast } from 'svelte-sonner';
-	import { ArrowLeft, Loader2, Package, Settings, HardDrive } from '@lucide/svelte';
+	import { ArrowLeft, FolderUp, Loader2, Package, Settings, HardDrive } from '@lucide/svelte';
+	import { uploadFile } from '$lib/utils/chunked-upload';
+	import { Progress } from '$lib/components/ui/progress';
+	import type { AnalyzeServerImportResponse } from '$lib/proto/cubel/v1/server_pb';
 	import { create } from '@bufbuild/protobuf';
 	import type { CreateServerRequest } from '$lib/proto/cubel/v1/server_pb';
 	import { CreateServerRequestSchema } from '$lib/proto/cubel/v1/server_pb';
@@ -58,6 +61,13 @@
 	let modpackVersions = $state<Version[]>([]);
 	let selectedVersionId = $state<string>('');
 	let loadingModpackVersions = $state(false);
+
+	// Creating from the files of an existing server
+	let importInput = $state<HTMLInputElement | null>(null);
+	let importSessionId = $state('');
+	let imported = $state<AnalyzeServerImportResponse | null>(null);
+	let importStep = $state<'idle' | 'uploading' | 'reading'>('idle');
+	let importProgress = $state(0);
 
 	let formData = $state<CreateServerRequest>(
 		create(CreateServerRequestSchema, {
@@ -210,7 +220,50 @@
 		}
 	}
 
+	async function importServer(file: File) {
+		removeImport();
+		selectedModpack = null;
+		importStep = 'uploading';
+		importProgress = 0;
+		try {
+			const { sessionId } = await uploadFile(file, {
+				onProgress: (p) => (importProgress = p.percentComplete)
+			});
+			importStep = 'reading';
+			const found = await rpcClient.server.analyzeServerImport({ uploadSessionId: sessionId });
+			importSessionId = sessionId;
+			imported = found;
+			formData.name = found.name || formData.name;
+			formData.modLoader = found.modLoader;
+			formData.dockerImage = '';
+			if (found.mcVersion) {
+				// It may be too old, or too new, to be in the list
+				if (!minecraftVersions.includes(found.mcVersion)) {
+					minecraftVersions = [found.mcVersion, ...minecraftVersions];
+				}
+				formData.mcVersion = found.mcVersion;
+			}
+			if (found.maxPlayers > 0) formData.maxPlayers = found.maxPlayers;
+			formData.memory = Math.max(formData.memory, found.modCount > 0 ? 6144 : 4096);
+		} catch (error) {
+			toast.error(
+				`The server could not be read: ${error instanceof Error ? error.message : 'Unknown error'}`
+			);
+		} finally {
+			importStep = 'idle';
+		}
+	}
+
+	function removeImport() {
+		if (importSessionId) {
+			rpcClient.server.discardServerImport({ uploadSessionId: importSessionId }).catch(() => {});
+		}
+		importSessionId = '';
+		imported = null;
+	}
+
 	async function selectModpack(modpack: IndexedModpack) {
+		removeImport();
 		selectedModpack = modpack;
 		showModpackDialog = false;
 
@@ -284,6 +337,15 @@
 			return;
 		}
 
+		if (importStep !== 'idle') {
+			toast.error('Wait until the existing server has been read');
+			return;
+		}
+		if (imported && formData.modLoader === ModLoader.UNSPECIFIED) {
+			toast.error('Choose the mod loader of the existing server');
+			return;
+		}
+
 		// Validate port only if not using proxy mode
 		if (!useProxyMode && !validatePort(formData.port)) {
 			toast.error('Please select a valid port');
@@ -297,6 +359,7 @@
 				...formData,
 				modpackId: selectedModpack?.id || '',
 				modpackVersionId: selectedVersionId || '',
+				importSessionId,
 				// When using proxy with hostname, set port to 0 to indicate proxy usage
 				port: useProxyMode ? 0 : formData.port
 			};
@@ -366,11 +429,14 @@
 					<CardContent class="space-y-6">
 						<div class="space-y-3">
 							<Label class="text-sm font-medium">Configuration Method</Label>
-							<div class="grid grid-cols-2 gap-3">
+							<div class="grid gap-3 sm:grid-cols-2">
 								<Button
 									type="button"
-									variant={selectedModpack ? 'outline' : 'default'}
-									onclick={() => (selectedModpack = null)}
+									variant={selectedModpack || imported ? 'outline' : 'default'}
+									onclick={() => {
+										selectedModpack = null;
+										removeImport();
+									}}
 									class="h-auto justify-start px-4 py-3 transition-all hover:scale-[1.02]"
 								>
 									<div class="text-left">
@@ -393,7 +459,83 @@
 										<div class="mt-0.5 text-xs text-muted-foreground">Use preset configuration</div>
 									</div>
 								</Button>
+								<Button
+									type="button"
+									variant={imported ? 'default' : 'outline'}
+									onclick={() => importInput?.click()}
+									disabled={loading || importStep !== 'idle'}
+									class="h-auto justify-start px-4 py-3 whitespace-normal transition-all hover:scale-[1.02] sm:col-span-2"
+								>
+									<FolderUp class="mr-2 h-4 w-4 shrink-0" />
+									<div class="text-left">
+										<div class="font-medium">Existing server</div>
+										<div class="mt-0.5 text-xs text-muted-foreground">
+											Upload its folder, or a backup, as .zip or .tar.gz
+										</div>
+									</div>
+								</Button>
+								<input
+									bind:this={importInput}
+									type="file"
+									accept=".zip,.tar.gz,.tgz,.tar"
+									class="hidden"
+									aria-label="Archive of the existing server"
+									onchange={(e) => {
+										const file = e.currentTarget.files?.[0];
+										e.currentTarget.value = '';
+										if (file) importServer(file);
+									}}
+								/>
 							</div>
+
+							{#if importStep !== 'idle'}
+								<div class="space-y-2 rounded-lg border border-border p-4 text-sm" role="status">
+									<div class="flex items-center gap-2">
+										<Loader2 class="h-4 w-4 animate-spin" />
+										{importStep === 'uploading'
+											? `Uploading: ${Math.round(importProgress)} %`
+											: 'Reading the server. Big ones can take a few minutes.'}
+									</div>
+									{#if importStep === 'uploading'}
+										<Progress value={importProgress} />
+									{/if}
+								</div>
+							{:else if imported}
+								<div
+									class="space-y-3 rounded-lg border-2 border-primary/30 bg-primary/5 p-4 text-sm"
+								>
+									<div class="flex items-start justify-between gap-3">
+										<div class="min-w-0">
+											<h4 class="font-semibold break-words">{imported.name}</h4>
+											<p class="text-muted-foreground">
+												{[
+													`${imported.fileCount} files`,
+													imported.hasWorld && 'with its world',
+													imported.modCount > 0 && `${imported.modCount} mods`,
+													imported.pluginCount > 0 && `${imported.pluginCount} plugins`,
+													imported.loaderVersion && `loader ${imported.loaderVersion}`
+												]
+													.filter(Boolean)
+													.join(' · ')}
+											</p>
+										</div>
+										<Button
+											type="button"
+											variant="ghost"
+											size="sm"
+											onclick={removeImport}
+											disabled={loading}>Remove</Button
+										>
+									</div>
+									{#each imported.warnings as warning (warning)}
+										<p class="text-amber-600 dark:text-amber-400">{warning}</p>
+									{/each}
+									<p class="text-muted-foreground">
+										Check the version and the mod loader below. The settings of its
+										server.properties are kept, except the port.
+									</p>
+								</div>
+							{/if}
 
 							{#if selectedModpack}
 								<Card

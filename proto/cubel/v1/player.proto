@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+package cubel.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/Joelpcm/cubel/pkg/proto/cubel/v1;cubelv1";
+
+// Players of a server: who they are, how they are doing and what to do with them
+service PlayerService {
+  // List the players online and those who have been on the server
+  rpc ListPlayers(ListPlayersRequest) returns (ListPlayersResponse);
+  // Run an everyday command on a player
+  rpc RunPlayerAction(RunPlayerActionRequest) returns (RunPlayerActionResponse);
+}
+
+// What can be done to a player
+enum PlayerAction {
+  // Not set
+  PLAYER_ACTION_UNSPECIFIED = 0;
+  // Send a private message, given in value
+  PLAYER_ACTION_MESSAGE = 1;
+  // Disconnect, with an optional reason in value
+  PLAYER_ACTION_KICK = 2;
+  // Ban, with an optional reason in value
+  PLAYER_ACTION_BAN = 3;
+  // Lift a ban
+  PLAYER_ACTION_PARDON = 4;
+  // Make operator
+  PLAYER_ACTION_OP = 5;
+  // Remove operator
+  PLAYER_ACTION_DEOP = 6;
+  // Add to the whitelist
+  PLAYER_ACTION_WHITELIST_ADD = 7;
+  // Remove from the whitelist
+  PLAYER_ACTION_WHITELIST_REMOVE = 8;
+  // Change the game mode to the one in value
+  PLAYER_ACTION_GAMEMODE = 9;
+  // Restore all health
+  PLAYER_ACTION_HEAL = 10;
+  // Restore all food
+  PLAYER_ACTION_FEED = 11;
+  // Move to the player named in value
+  PLAYER_ACTION_TELEPORT = 12;
+  // Kill
+  PLAYER_ACTION_KILL = 13;
+}
+
+// State of a player in the game
+message PlayerStats {
+  double health = 1; // Two per heart
+  double max_health = 2; // 0 when unknown
+  int32 food = 3; // Up to 20
+  int32 level = 4;
+  string gamemode = 5;
+  string dimension = 6; // For example minecraft:overworld
+  double x = 7;
+  double y = 8;
+  double z = 9;
+}
+
+// A player of a server
+message Player {
+  string name = 1;
+  string uuid = 2;
+  bool online = 3;
+  bool bedrock = 4; // Plays Bedrock through Geyser
+  bytes face = 5; // Small PNG, empty while it is not known
+  bool operator = 6;
+  bool whitelisted = 7;
+  bool banned = 8;
+  string ban_reason = 9;
+  PlayerStats stats = 10; // Current if online, otherwise from their last visit
+  optional double ping_ms = 11; // Unset when it cannot be measured
+  google.protobuf.Timestamp connected_since = 12;
+  google.protobuf.Timestamp last_seen = 13;
+}
+
+// Request the players of a server
+message ListPlayersRequest {
+  string server_id = 1;
+}
+
+// Players of a server, those online first
+message ListPlayersResponse {
+  repeated Player players = 1;
+  bool running = 2; // Actions only work while the server is running
+}
+
+// Run an action on a player
+message RunPlayerActionRequest {
+  string server_id = 1;
+  string name = 2;
+  string uuid = 3;
+  PlayerAction action = 4;
+  string value = 5;
+}
+
+// Answer of the server
+message RunPlayerActionResponse {
+  bool success = 1;
+  string output = 2;
+}

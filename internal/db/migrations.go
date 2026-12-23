@@ -139,6 +139,13 @@ func migrations() []*gormigrate.Migration {
 					WHERE tps_command = 'forge tps ?? neoforge tps ?? tps'`).Error
 			},
 		},
+		{
+			ID: "20261223_003_tps_of_paper",
+			Migrate: func(tx *gorm.DB) error {
+				return tx.Exec(`UPDATE servers SET tps_command = 'tps ?? minecraft:tick query'
+					WHERE tps_command = 'tps' AND mod_loader IN ('paper', 'folia', 'purpur', 'spigot', 'bukkit', 'pufferfish')`).Error
+			},
+		},
 	}
 }
 

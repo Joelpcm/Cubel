@@ -13,13 +13,19 @@ Open the **Modpack** tab of the server. It shows the installed version and the n
 
 1. Stops the server.
 2. Backs up the whole server, unless you clear the checkbox.
-3. Installs the new version and starts the server, if it was running. If it was stopped, the version is installed the next time you start it.
+3. Installs the new version and puts back the settings you had changed.
+4. Starts the server, if it was running.
 
 If the server closes while starting, Cubel leaves it stopped and offers to **restore the previous state**. The reason is in the **Console** tab.
 
-<Aside type="caution">
-A new version can replace the settings of the mods that you have edited. The backup still has the old ones: download it from the **Backups** tab if you need them.
-</Aside>
+## Keeping your changes to the mods
+
+A new version brings its own settings for the mods and replaces yours. Cubel puts back the ones you have changed:
+
+- What you edit from the **Files** tab is remembered by itself, setting by setting. The rest of the file follows the modpack.
+- For changes made in any other way, use **Add a setting** in the **Modpack** tab: choose the file and the setting.
+
+After changing the version, Cubel tells you how many settings are in place and which ones no longer fit, for example because the modpack has removed a mod. It understands `.toml`, `.json`, `.json5`, `.yml`, `.properties`, `.cfg` and `.snbt` files.
 
 ## Going back to an older version
 
@@ -27,10 +33,16 @@ Restore the whole-server backup made before the update rather than choosing the 
 
 ## Always the newest
 
-Choosing **Always the newest** makes the server look for a new release every time it starts. No backup is made in that case, so add a backup task for the server.
+Choosing **Always the newest** makes the server look for a new release every time it starts. No backup is made and your settings are not put back in that case, so add a backup task for the server.
 
 ## Which modpacks
 
 - **Modrinth**: all versions can be chosen.
 - **CurseForge**: needs a CurseForge API key in the settings.
 - **Uploaded files** (`.mrpack` or `.zip`): there is no list of versions to choose from.
+
+## If the modpack does not start
+
+- **Missing mods.** Some modpacks say that a mod is only for the client when other mods need it on the server too. When a Modrinth modpack closes for that reason, Cubel adds what is missing and starts it again by itself. The mods added are in **Config**, under **Force Include Files**.
+- **Memory.** Big modpacks need much more than the usual. Prominence II, for example, starts with the 6 GB that Cubel suggests, but fills 5.7 of them with nobody playing: give it 8 GB or more.
+- **Anything else.** The reason is in the **Console** tab, usually in the last lines with `ERROR`.

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -16,6 +17,7 @@ import (
 	storage "github.com/Joelpcm/cubel/internal/db"
 	"github.com/Joelpcm/cubel/internal/docker"
 	"github.com/Joelpcm/cubel/internal/indexers"
+	"github.com/Joelpcm/cubel/internal/keptsettings"
 	"github.com/Joelpcm/cubel/internal/minecraft"
 	"github.com/Joelpcm/cubel/internal/operation"
 	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
@@ -416,26 +418,65 @@ func (s *ServerService) changePackVersion(ctx context.Context, op *operation.Han
 		return err
 	}
 
+	op.Stage("Installing " + versionLabel(target))
+	if err := s.docker.RunSetup(ctx, server, config); err != nil {
+		return fmt.Errorf("failed to install the modpack: %w", err)
+	}
+	if installed, err := s.serverPack(ctx, server, config); err == nil && installed.installed != "" && installed.installed != target.ID {
+		return errors.New("the installer finished, but left another version of the modpack")
+	}
+
+	op.Stage("Putting back the settings you changed")
+	applied, problems, err := keptsettings.Apply(server.DataPath)
+	if err != nil {
+		s.log.Error("Failed to put back the settings of server %s: %v", server.Name, err)
+		op.SetNotes("Your changes to the settings of the mods could not be put back: " + err.Error())
+	} else {
+		op.SetNotes(keptNotes(applied, problems))
+	}
+
 	if !wasRunning {
-		// The files are installed the next time it starts
+		s.backups.PruneAutomatic(server, backup.ReasonBeforeUpdate)
 		return nil
 	}
 
-	op.Stage(fmt.Sprintf("Installing %s and starting the server", versionLabel(target)))
+	op.Stage("Starting the server")
 	if err := s.startAfterOperation(ctx, serverID); err != nil {
 		return err
 	}
 	// From here on it is a normal start, which can be stopped
 	op.Unlock()
-	if err := s.waitUntilReady(ctx, serverID); err != nil {
+	added, err := s.waitRepairing(ctx, op, serverID)
+	if len(added) > 0 {
+		op.SetNotes(strings.TrimSpace(addedNotes(added) + " " + op.Snapshot().Notes))
+	}
+	if err != nil {
 		return err
 	}
 
-	if installed, err := s.serverPack(ctx, server, config); err == nil && installed.installed != "" && installed.installed != target.ID && !followLatest {
-		return errors.New("the server started, but with another version of the modpack: check the console")
-	}
 	s.backups.PruneAutomatic(server, backup.ReasonBeforeUpdate)
 	return nil
+}
+
+// keptNotes tells what happened to the settings that the user had changed.
+func keptNotes(applied int, problems []keptsettings.Problem) string {
+	var notes []string
+	if applied > 0 {
+		notes = append(notes, fmt.Sprintf("Settings you had changed that are still in place: %d.", applied))
+	}
+	if len(problems) > 0 {
+		const shown = 5
+		var list []string
+		for _, p := range problems[:min(shown, len(problems))] {
+			list = append(list, fmt.Sprintf("%s in %s (%s)", p.Key, p.File, p.Reason))
+		}
+		text := fmt.Sprintf("Settings that no longer fit this version: %d: %s", len(problems), strings.Join(list, "; "))
+		if len(problems) > shown {
+			text += "…"
+		}
+		notes = append(notes, text)
+	}
+	return strings.Join(notes, " ")
 }
 
 // waitUntilReady waits for a server that has just been started to accept

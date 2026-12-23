@@ -66,8 +66,9 @@ func DefaultConfig() CollectorConfig {
 
 // Snapshot of a servers derived lifecycle state
 type lifecycleState struct {
-	healthy bool            // last observed docker health (StatusRunning)
-	players map[string]bool // set of online player names - nil until first sampled
+	healthy bool                 // last observed docker health (StatusRunning)
+	players map[string]bool      // set of online player names - nil until first sampled
+	since   map[string]time.Time // when each of them joined, if it was seen
 }
 
 // Collects server metrics in the background
@@ -593,6 +594,14 @@ func (c *Collector) detectLifecycleEvents() {
 						}
 					}
 				}
+				next.since = make(map[string]time.Time, len(roster))
+				for name := range roster {
+					if joined, ok := prev.since[name]; ok {
+						next.since[name] = joined
+					} else if prev.players != nil && !prev.players[name] {
+						next.since[name] = time.Now()
+					}
+				}
 				next.players = roster
 			}
 			// roster == nil means the name set is momentarily unknown
@@ -626,6 +635,14 @@ func (c *Collector) currentRoster(serverID string) map[string]bool {
 		}
 	}
 	return set
+}
+
+// JoinTimes returns when the players online joined, except those who were
+// already there when Cubel started
+func (c *Collector) JoinTimes(serverID string) map[string]time.Time {
+	c.lifecycleMu.Lock()
+	defer c.lifecycleMu.Unlock()
+	return maps.Clone(c.lifecycle[serverID].since)
 }
 
 func (c *Collector) getLifecycle(serverID string) (lifecycleState, bool) {

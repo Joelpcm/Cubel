@@ -2,6 +2,7 @@ package command
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -30,23 +31,41 @@ func NewSender(store *storage.Store, cfg *config.Config, docker DockerExecutor) 
 	}
 }
 
+// answerTimeout is how long a server has to answer. While it starts or saves a
+// big world it can take several seconds.
+const answerTimeout = 5 * time.Second
+
 func (s *Sender) SendCommand(ctx context.Context, serverID string, command string) (string, error) {
+	outputs, err := s.SendCommands(ctx, serverID, []string{command}, answerTimeout)
+	if err != nil {
+		return "", err
+	}
+	return outputs[0], nil
+}
+
+// SendCommands runs several commands over a single connection and returns the
+// answer to each one.
+func (s *Sender) SendCommands(ctx context.Context, serverID string, commands []string, timeout time.Duration) ([]string, error) {
 	server, err := s.store.GetServer(ctx, serverID)
 
 	if err != nil {
-		return "", fmt.Errorf("server container not found")
+		return nil, fmt.Errorf("server container not found")
 	}
 	if server.ContainerID == "" {
-		return "", fmt.Errorf("server container not found")
+		return nil, fmt.Errorf("server container not found")
 	}
 
 	// old docker exec command
-	dockerExec := func(cause error) (string, error) {
-		output, err := s.docker.ExecCommand(ctx, server.ContainerID, command)
-		if err != nil {
-			return "", fmt.Errorf("rcon path failed: %w; fallback exec failed: %v", cause, err)
+	dockerExec := func(cause error) ([]string, error) {
+		outputs := make([]string, 0, len(commands))
+		for _, command := range commands {
+			output, err := s.docker.ExecCommand(ctx, server.ContainerID, command)
+			if err != nil {
+				return nil, fmt.Errorf("rcon path failed: %w; fallback exec failed: %v", cause, err)
+			}
+			outputs = append(outputs, output)
 		}
-		return output, nil
+		return outputs, nil
 	}
 
 	serverCfg, err := s.store.GetServerConfig(ctx, serverID)
@@ -95,13 +114,17 @@ func (s *Sender) SendCommand(ctx context.Context, serverID string, command strin
 	}
 
 	// run comamand in dedicated context with timeout
-	rconCtx, cancel := context.WithTimeout(ctx, 1*time.Second)
+	rconCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	output, err := rcon.SendCommand(rconCtx, ip, rconPort, rconPassword, command)
+	outputs, err := rcon.SendCommands(rconCtx, ip, rconPort, rconPassword, commands)
 
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		// The server may have received it: sending it again could run it twice
+		return nil, errors.New("the server is taking too long to answer")
+	}
 	if err != nil {
 		return dockerExec(fmt.Errorf("rcon command failed: %w", err))
 	}
 
-	return output, nil
+	return outputs, nil
 }

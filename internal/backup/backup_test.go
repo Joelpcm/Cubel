@@ -253,3 +253,15 @@ func TestPruneOnlyTouchesItsOwnBackups(t *testing.T) {
 		}
 	}
 }
+
+func TestWorldWithAnotherName(t *testing.T) {
+	m, server, _ := setup(t)
+	write(t, server.DataPath, map[string]string{
+		"server.properties": "motd=x\nlevel-name=my map\n",
+		"my map/level.dat":  "old", "my map_nether/DIM-1/r.mca": "n", "mods/a.jar": "a",
+	})
+	result, err := m.Create(context.Background(), server, Options{Scope: ScopeWorld, Reason: ReasonManual})
+	if err != nil || result.Files != 2 {
+		t.Fatalf("Create = %+v, %v", result, err)
+	}
+}

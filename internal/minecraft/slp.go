@@ -262,30 +262,45 @@ func parseDescription(desc json.RawMessage) string {
 		return ""
 	}
 
-	// Try parsing as plain string first
-	var plainStr string
-	if err := json.Unmarshal(desc, &plainStr); err == nil {
-		return strings.TrimSpace(plainStr)
-	}
-
-	// Try parsing as chat component object
-	var component struct {
-		Text  string `json:"text"`
-		Extra []struct {
-			Text string `json:"text"`
-		} `json:"extra"`
-	}
-	if err := json.Unmarshal(desc, &component); err == nil {
-		var result strings.Builder
-		result.WriteString(component.Text)
-		for _, extra := range component.Extra {
-			result.WriteString(extra.Text)
-		}
-		return strings.TrimSpace(result.String())
+	if text, ok := componentText(desc); ok {
+		return strings.TrimSpace(text)
 	}
 
 	// Fallback: strip any JSON formatting and return raw
 	return strings.TrimSpace(string(desc))
+}
+
+// componentText returns the text of a chat component, which can be a string,
+// a list of components or an object whose "extra" holds more of them.
+func componentText(raw json.RawMessage) (string, bool) {
+	var plain string
+	if err := json.Unmarshal(raw, &plain); err == nil {
+		return plain, true
+	}
+
+	var list []json.RawMessage
+	if err := json.Unmarshal(raw, &list); err == nil {
+		return joinComponents(list), true
+	}
+
+	var component struct {
+		Text  string            `json:"text"`
+		Extra []json.RawMessage `json:"extra"`
+	}
+	if err := json.Unmarshal(raw, &component); err == nil {
+		return component.Text + joinComponents(component.Extra), true
+	}
+	return "", false
+}
+
+func joinComponents(list []json.RawMessage) string {
+	var result strings.Builder
+	for _, raw := range list {
+		if text, ok := componentText(raw); ok {
+			result.WriteString(text)
+		}
+	}
+	return result.String()
 }
 
 func writeVarInt(w io.Writer, value int32) error {

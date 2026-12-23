@@ -8,10 +8,29 @@ import (
 	models "github.com/Joelpcm/cubel/internal/db"
 )
 
+var (
+	averageTickTime = regexp.MustCompile(`Average time per tick:\s*([\d.]+)\s*ms`)
+	targetTickRate  = regexp.MustCompile(`Target tick rate:\s*([\d.]+)`)
+)
+
 // ParseTPSFromOutput parses TPS value from various server command outputs
 func ParseTPSFromOutput(output string) float64 {
 	// Remove color codes and clean the output
 	output = stripMinecraftColors(output)
+
+	// Vanilla "tick query" (1.20.3+) reports the time per tick instead of the TPS:
+	// "Target tick rate: 20.0 per second.\nAverage time per tick: 3.5ms (Target: 50.0ms)"
+	if match := averageTickTime.FindStringSubmatch(output); match != nil {
+		target := 20.0
+		if rate := targetTickRate.FindStringSubmatch(output); rate != nil {
+			target, _ = strconv.ParseFloat(rate[1], 64)
+		}
+		tickTime, _ := strconv.ParseFloat(match[1], 64)
+		if tickTime <= 0 {
+			return target
+		}
+		return min(target, 1000/tickTime)
+	}
 
 	// Try different parsing patterns
 	patterns := []struct {
@@ -32,7 +51,7 @@ func ParseTPSFromOutput(output string) float64 {
 		},
 		// Vanilla/Paper/Spigot format: "TPS from last 1m, 5m, 15m: 20.0, 20.0, 20.0"
 		{
-			regex: regexp.MustCompile(`TPS from last .*?:\s*([\d.]+)`),
+			regex: regexp.MustCompile(`TPS from last .*?:\s*\*?([\d.]+)`),
 			extract: func(matches []string) float64 {
 				if len(matches) > 1 {
 					val, _ := strconv.ParseFloat(matches[1], 64)
@@ -166,14 +185,13 @@ func GetTPSCommand(modLoader models.ModLoader) string {
 		return "forge tps"
 	case models.ModLoaderNeoForge:
 		return "neoforge tps"
-	// Fabric-based need Carpet mod for TPS
 	// Hybrids might support TPS if they have Bukkit API
 	case models.ModLoaderMagma, models.ModLoaderMagmaMaintained, models.ModLoaderMohist, models.ModLoaderArclight:
 		return "tps"
-	// Vanilla and others don't have TPS command
-	case models.ModLoaderVanilla:
-		return ""
+	// "tick query" is part of the game since 1.20.3
+	case models.ModLoaderVanilla, models.ModLoaderFabric, models.ModLoaderQuilt:
+		return "tick query"
 	default:
-		return "forge tps ?? neoforge tps ?? tps"
+		return "forge tps ?? neoforge tps ?? tps ?? tick query"
 	}
 }

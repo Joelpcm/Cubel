@@ -64,9 +64,40 @@ func (m *Manager) Start() error {
 		m.logger.Error("Failed to initialize built-in module templates: %v", err)
 	}
 
+	m.restoreProxyRoutes(context.Background())
+
 	m.running = true
 	m.logger.Info("Module manager started")
 	return nil
+}
+
+// restoreProxyRoutes adds back the routes of the modules that kept running
+// while Cubel was restarted: routes only live in memory.
+func (m *Manager) restoreProxyRoutes(ctx context.Context) {
+	if m.proxyManager == nil {
+		return
+	}
+	modules, err := m.store.ListModules(ctx)
+	if err != nil {
+		m.logger.Error("Failed to list modules to restore their proxy routes: %v", err)
+		return
+	}
+	for _, module := range modules {
+		if module.ContainerID == "" {
+			continue
+		}
+		server, err := m.store.GetServer(ctx, module.ServerID)
+		if err != nil || server.ProxyHostname == "" {
+			continue
+		}
+		status, err := m.docker.GetContainerStatus(ctx, module.ContainerID)
+		if err != nil || status == storage.StatusStopped || status == storage.StatusError {
+			continue
+		}
+		if err := m.proxyManager.AddModuleRoute(module, server); err != nil {
+			m.logger.Error("Failed to restore the proxy route of module %s: %v", module.Name, err)
+		}
+	}
 }
 
 // Stop gracefully stops all managed modules

@@ -118,6 +118,27 @@ func migrations() []*gormigrate.Migration {
 				return tx.Where("source = ?", "migration").Delete(&UserRole{}).Error
 			},
 		},
+		{
+			// Versions of Modrinth packs were stored as "project:version", which the
+			// server image does not understand: they belong in their own setting
+			ID: "20261223_001_split_modrinth_modpack_version",
+			Migrate: func(tx *gorm.DB) error {
+				return tx.Exec(`UPDATE server_configs
+					SET modrinth_version = substr(modrinth_modpack, instr(modrinth_modpack, ':') + 1),
+						modrinth_modpack = substr(modrinth_modpack, 1, instr(modrinth_modpack, ':') - 1)
+					WHERE instr(modrinth_modpack, ':') > 1
+						AND modrinth_modpack NOT LIKE '%/%'
+						AND (modrinth_version IS NULL OR modrinth_version = '')`).Error
+			},
+		},
+		{
+			// Servers that kept the default command also get "tick query"
+			ID: "20261223_002_tps_from_tick_query",
+			Migrate: func(tx *gorm.DB) error {
+				return tx.Exec(`UPDATE servers SET tps_command = tps_command || ' ?? tick query'
+					WHERE tps_command = 'forge tps ?? neoforge tps ?? tps'`).Error
+			},
+		},
 	}
 }
 

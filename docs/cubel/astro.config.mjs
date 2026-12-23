@@ -27,6 +27,7 @@ export default defineConfig({
 				{
 					label: 'Guides',
 					items: [
+						{ label: 'Modpacks', slug: 'guides/modpacks' },
 						{ label: 'Server Backups', slug: 'guides/backups' },
 						{ label: 'Bedrock Players', slug: 'guides/bedrock' },
 						{

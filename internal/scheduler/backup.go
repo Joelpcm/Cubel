@@ -4,14 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
+	"github.com/Joelpcm/cubel/internal/backup"
 	storage "github.com/Joelpcm/cubel/internal/db"
-	"github.com/Joelpcm/cubel/pkg/files"
+	"github.com/Joelpcm/cubel/internal/operation"
 )
 
 // BackupTaskConfig represents configuration for backup tasks
@@ -24,10 +22,9 @@ type BackupTaskConfig struct {
 	MinBackups    int      `json:"min_backups"`
 }
 
-// Archives server data into the configured backup directory.
-// When the server is running, world saves are paused and flushed over RCON
-// first so the files on disk are consistent, then re-enabled afterwards.
-func (s *Scheduler) executeBackupTask(ctx context.Context, server *storage.Server, task *storage.ScheduledTask) (string, error) {
+// Archives server data into the configured backup directory and removes the
+// backups of this task that its retention settings no longer keep.
+func (s *Scheduler) executeBackupTask(ctx context.Context, server *storage.Server, task *storage.ScheduledTask) (output string, err error) {
 	var config BackupTaskConfig
 	if task.Config != "" {
 		if err := json.Unmarshal([]byte(task.Config), &config); err != nil {
@@ -35,51 +32,41 @@ func (s *Scheduler) executeBackupTask(ctx context.Context, server *storage.Serve
 		}
 	}
 
-	if s.appConfig == nil || s.appConfig.Storage.BackupDir == "" {
-		return "", fmt.Errorf("backup directory is not configured")
-	}
-	if server.DataPath == "" {
-		return "", fmt.Errorf("server has no data directory")
-	}
-
-	paths, missing, err := resolveBackupPaths(server.DataPath, config.Paths)
+	op, err := s.operations.Begin(server.ID, operation.KindBackup, false)
 	if err != nil {
 		return "", err
 	}
+	op.Stage("Creating the backup")
+	defer func() { op.Finish(err) }()
 
-	// Backups are grouped per server using the unique server data directory name
-	destDir := filepath.Join(s.appConfig.Storage.BackupDir, filepath.Base(server.DataPath))
-	if err := os.MkdirAll(destDir, 0755); err != nil {
-		return "", fmt.Errorf("failed to create backup directory: %w", err)
+	name := config.BackupName
+	if name == "" {
+		name = task.Name
 	}
-
-	backupName := config.BackupName
-	if backupName == "" {
-		backupName = task.Name
+	scope := backup.ScopeCustom
+	if len(config.Paths) == 0 {
+		scope = backup.ScopeWorld
 	}
-	prefix := files.SanitizePathName(backupName)
-	destPath := filepath.Join(destDir, fmt.Sprintf("%s_%s.zip", prefix, time.Now().UTC().Format("20060102-150405")))
-
-	resumeSaves := s.pauseWorldSaves(ctx, server)
-	defer resumeSaves()
 
 	start := time.Now()
-	count, err := files.CreateZipArchive(paths, server.DataPath, destPath, config.Compress)
+	result, err := s.backups.Create(ctx, server, backup.Options{
+		Name:     name,
+		Scope:    scope,
+		Paths:    config.Paths,
+		Compress: config.Compress,
+		Reason:   backup.ReasonScheduled,
+	})
 	if err != nil {
-		return "", fmt.Errorf("failed to create backup archive: %w", err)
+		return "", err
 	}
+	op.SetBackup(result.Name)
 
-	var size int64
-	if info, err := os.Stat(destPath); err == nil {
-		size = info.Size()
-	}
+	pruned, pruneErr := s.backups.Prune(server, name, config.RetentionDays, config.MinBackups, config.MaxBackups)
 
-	pruned, pruneErr := pruneBackups(destDir, prefix+"_", config.RetentionDays, config.MinBackups, config.MaxBackups)
-
-	output := fmt.Sprintf("backup created: %s (%d files, %s, took %s)",
-		filepath.Base(destPath), count, formatBytes(size), time.Since(start).Round(time.Millisecond))
-	if len(missing) > 0 {
-		output += fmt.Sprintf("; skipped missing paths: %s", strings.Join(missing, ", "))
+	output = fmt.Sprintf("backup created: %s (%d files, %s, took %s)",
+		result.Name, result.Files, result.FormatSize(), time.Since(start).Round(time.Millisecond))
+	if len(result.Missing) > 0 {
+		output += fmt.Sprintf("; skipped missing paths: %s", strings.Join(result.Missing, ", "))
 	}
 	if pruned > 0 {
 		output += fmt.Sprintf("; pruned %d old backup(s)", pruned)
@@ -88,160 +75,4 @@ func (s *Scheduler) executeBackupTask(ctx context.Context, server *storage.Serve
 		output += fmt.Sprintf("; prune warning: %v", pruneErr)
 	}
 	return output, nil
-}
-
-// Validates the requested paths against the server data
-// directory and returns the relative paths to archive plus any that were
-// configured but do not exist. An empty request means the server's world directory.
-func resolveBackupPaths(dataPath string, requested []string) (paths []string, missing []string, err error) {
-	cleaned := make([]string, 0, len(requested))
-	for _, p := range requested {
-		rel := filepath.Clean(strings.TrimSpace(p))
-		if rel == "" || rel == "." {
-			continue
-		}
-		if filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return nil, nil, fmt.Errorf("invalid backup path %q: must be relative to the server directory", p)
-		}
-		cleaned = append(cleaned, rel)
-	}
-
-	if len(cleaned) == 0 {
-		// Default backup: archive the server's world directory and any dimension siblings
-		worldDirs, err := files.FindWorldDirs(dataPath)
-		if err != nil {
-			return nil, nil, fmt.Errorf("no world directory found to back up (configure explicit paths for a custom layout): %w", err)
-		}
-		for _, dir := range worldDirs {
-			rel, err := filepath.Rel(dataPath, dir)
-			if err != nil {
-				return nil, nil, fmt.Errorf("failed to resolve world directory: %w", err)
-			}
-			paths = append(paths, rel)
-		}
-		return paths, nil, nil
-	}
-
-	for _, rel := range cleaned {
-		if _, err := os.Stat(filepath.Join(dataPath, rel)); err != nil {
-			missing = append(missing, rel)
-			continue
-		}
-		paths = append(paths, rel)
-	}
-	if len(paths) == 0 {
-		return nil, nil, fmt.Errorf("none of the configured backup paths exist in the server directory")
-	}
-	return paths, missing, nil
-}
-
-// Disables auto-saving and flushes pending world writes so the files on disk are consistent while they are archived.
-// The returned function re-enables saving and is safe to call even when the server was offline or the save commands failed.
-func (s *Scheduler) pauseWorldSaves(ctx context.Context, server *storage.Server) func() {
-	if server.Status != storage.StatusRunning || server.ContainerID == "" {
-		return func() {}
-	}
-
-	if _, err := s.sender.SendCommand(ctx, server.ID, "save-off"); err != nil {
-		s.log.Warn("Backup: failed to disable world saves on server %s (continuing anyway): %v", server.Name, err)
-		return func() {}
-	}
-
-	if _, err := s.sender.SendCommand(ctx, server.ID, "save-all flush"); err != nil {
-		s.log.Warn("Backup: failed to flush world saves on server %s: %v", server.Name, err)
-	} else {
-		// Give the server a moment to finish writing chunks to disk
-		select {
-		case <-ctx.Done():
-		case <-time.After(3 * time.Second):
-		}
-	}
-
-	return func() {
-		// Use a fresh context so saves are re-enabled even if the task was cancelled or timed out
-		resumeCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if _, err := s.sender.SendCommand(resumeCtx, server.ID, "save-on"); err != nil {
-			s.log.Error("Backup: failed to re-enable world saves on server %s: %v", server.Name, err)
-		}
-	}
-}
-
-// Removes old backups matching prefix in dir, keeping at most maxBackups (0 = unlimited) and dropping any older than retentionDays.
-// Age-based expiry never reduces the backup count below minBackups (at minimum the most recent backup is always kept),
-// while maxBackups is a hard cap that takes precedence over minBackups.
-// Returns the number of backups removed.
-func pruneBackups(dir, prefix string, retentionDays, minBackups, maxBackups int) (int, error) {
-	if retentionDays <= 0 && maxBackups <= 0 {
-		return 0, nil
-	}
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return 0, fmt.Errorf("failed to read backup directory: %w", err)
-	}
-
-	type backupFile struct {
-		name    string
-		modTime time.Time
-	}
-	var backups []backupFile
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasPrefix(entry.Name(), prefix) || !strings.HasSuffix(entry.Name(), ".zip") {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-		backups = append(backups, backupFile{name: entry.Name(), modTime: info.ModTime()})
-	}
-
-	// Newest first
-	sort.Slice(backups, func(i, j int) bool {
-		return backups[i].modTime.After(backups[j].modTime)
-	})
-
-	toDelete := make(map[string]bool)
-	if maxBackups > 0 {
-		for _, b := range backups[min(maxBackups, len(backups)):] {
-			toDelete[b.name] = true
-		}
-	}
-	if retentionDays > 0 {
-		cutoff := time.Now().AddDate(0, 0, -retentionDays)
-		// Keep the newest minBackups regardless of age (always at least the most recent backup)
-		protected := max(minBackups, 1)
-		for _, b := range backups[min(protected, len(backups)):] {
-			if b.modTime.Before(cutoff) {
-				toDelete[b.name] = true
-			}
-		}
-	}
-
-	pruned := 0
-	var firstErr error
-	for name := range toDelete {
-		if err := os.Remove(filepath.Join(dir, name)); err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
-		pruned++
-	}
-	return pruned, firstErr
-}
-
-func formatBytes(size int64) string {
-	const unit = 1024
-	if size < unit {
-		return fmt.Sprintf("%d B", size)
-	}
-	div, exp := int64(unit), 0
-	for n := size / unit; n >= unit; n /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(size)/float64(div), "KMGTPE"[exp])
 }

@@ -60,6 +60,10 @@
 	import ServerFiles from '$lib/components/files/server-files.svelte';
 	import ServerRouting from '$lib/components/server-routing.svelte';
 	import ServerTasks from '$lib/components/server-tasks.svelte';
+	import ServerBackups from '$lib/components/server/ServerBackups.svelte';
+	import ServerModpack from '$lib/components/server/ServerModpack.svelte';
+	import ServerOperationBanner from '$lib/components/server/ServerOperationBanner.svelte';
+	import type { ServerOperation } from '$lib/proto/cubel/v1/server_pb';
 	import ServerModules from '$lib/components/server/ServerModules.svelte';
 
 	let server = $state<Server | null>(null);
@@ -69,6 +73,12 @@
 	let prevServerId = $state<string | undefined>(undefined);
 	let activeTab = $state('overview');
 	let routingInfo = $state<GetServerRoutingResponse | null>(null);
+
+	// Backup, restore or modpack update running on this server
+	let operation = $state<ServerOperation | undefined>(undefined);
+	let hasModpack = $derived(
+		server?.modLoader === ModLoader.MODRINTH || server?.modLoader === ModLoader.AUTO_CURSEFORGE
+	);
 
 	let interval: ReturnType<typeof setInterval> | undefined;
 
@@ -93,6 +103,7 @@
 			if (prev !== serverId) {
 				untrack(() => {
 					loading = true;
+					operation = undefined;
 					prevServerId = serverId;
 				});
 			}
@@ -1010,6 +1021,10 @@
 			</Card>
 		</div>
 
+		{#key server.id}
+			<ServerOperationBanner {server} bind:operation onFinished={() => loadServer(true)} />
+		{/key}
+
 		<Tabs
 			value="overview"
 			class="flex min-h-0 flex-1 flex-col gap-4"
@@ -1019,46 +1034,58 @@
 		>
 			<div class="w-full flex-shrink-0 overflow-x-auto">
 				<TabsList
-					class="inline-flex h-12 w-full min-w-max bg-muted/50 p-1 backdrop-blur-sm sm:grid sm:h-14 sm:grid-cols-8"
+					class="inline-flex h-12 w-full min-w-max bg-muted/50 p-1 backdrop-blur-sm sm:h-14"
 				>
 					<TabsTrigger
 						value="overview"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:px-4 sm:text-sm"
+						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
 						>Overview</TabsTrigger
 					>
 					<TabsTrigger
 						value="console"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:px-4 sm:text-sm"
+						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
 						>Console</TabsTrigger
 					>
 					<TabsTrigger
 						value="configuration"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:px-4 sm:text-sm"
+						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
 						>Config</TabsTrigger
 					>
 					<TabsTrigger
 						value="mods"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:px-4 sm:text-sm"
+						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
 						>Mods</TabsTrigger
 					>
+					{#if hasModpack}
+						<TabsTrigger
+							value="modpack"
+							class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
+							>Modpack</TabsTrigger
+						>
+					{/if}
 					<TabsTrigger
 						value="modules"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:px-4 sm:text-sm"
+						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
 						>Modules</TabsTrigger
 					>
 					<TabsTrigger
 						value="files"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:px-4 sm:text-sm"
+						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
 						>Files</TabsTrigger
 					>
 					<TabsTrigger
+						value="backups"
+						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
+						>Backups</TabsTrigger
+					>
+					<TabsTrigger
 						value="tasks"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:px-4 sm:text-sm"
+						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
 						>Tasks</TabsTrigger
 					>
 					<TabsTrigger
 						value="routing"
-						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:px-4 sm:text-sm"
+						class="px-3 text-xs font-medium whitespace-nowrap data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-lg sm:text-sm xl:px-4"
 						>Routing</TabsTrigger
 					>
 				</TabsList>
@@ -1091,12 +1118,22 @@
 					<ServerMods {server} active={activeTab === 'mods'} />
 				</TabsContent>
 
+				{#if hasModpack}
+					<TabsContent value="modpack" class="h-full overflow-y-auto">
+						<ServerModpack {server} active={activeTab === 'modpack'} bind:operation />
+					</TabsContent>
+				{/if}
+
 				<TabsContent value="modules" class="h-full">
 					<ServerModules {server} active={activeTab === 'modules'} />
 				</TabsContent>
 
 				<TabsContent value="files" class="h-full">
 					<ServerFiles {server} active={activeTab === 'files'} />
+				</TabsContent>
+
+				<TabsContent value="backups" class="h-full overflow-y-auto">
+					<ServerBackups {server} active={activeTab === 'backups'} bind:operation />
 				</TabsContent>
 
 				<TabsContent value="tasks" class="h-full overflow-y-auto">

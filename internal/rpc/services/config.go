@@ -176,7 +176,8 @@ func (s *ConfigService) UpdateGlobalSettings(ctx context.Context, req *connect.R
 func (s *ConfigService) recreateContainer(ctx context.Context, server *storage.Server, config *storage.ServerConfig) error {
 	oldContainerID := server.ContainerID
 	wasRunning := false
-	if server.Status == storage.StatusRunning {
+	switch server.Status {
+	case storage.StatusRunning, storage.StatusStarting, storage.StatusUnhealthy:
 		wasRunning = true
 		if _, err := s.docker.StopContainer(ctx, oldContainerID); err != nil {
 			return err

@@ -1,6 +1,6 @@
 ---
 title: Server Backups
-description: Schedule automatic world backups with retention policies using the built-in Backup task.
+description: Schedule backups, make them by hand and restore them from the panel.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -67,13 +67,31 @@ volumes:
 Keep your backup directory on different storage than your server data if you can — a backup on the same failing disk isn't much of a backup.
 </Aside>
 
+## Backups by hand
+
+The **Backups** tab of a server lists all its backups, including those made by tasks, and lets you download, delete or restore them. Two buttons make a new one:
+
+- **Back up world**: the world folders only.
+- **Back up whole server**: everything except logs. Besides the files it records the Minecraft version, the Java image and the modpack version.
+
+Cubel also backs up by itself before changing the version of a modpack and before restoring another backup. It keeps the last 3 of each kind. Backups made by hand are never deleted automatically.
+
 ## Restoring a backup
 
-1. **Stop the server.**
-2. Locate the backup `.zip` in your backup directory on the host.
-3. In the server's **Files** tab, delete (or rename) the world folder(s) you're restoring, then upload the backup archive and extract it. Alternatively, extract it directly into the server's data directory on the host.
-4. Start the server.
+Open the **Backups** tab, find the backup and press **Restore**. If the server is running, Cubel stops it and starts it again afterwards.
+
+What changes depends on what the backup contains:
+
+| Backup | What a restore does |
+|---|---|
+| **World** | Replaces the world folders. Mods and settings stay as they are. |
+| **Whole server** | The server goes back to exactly how it was, including mods, settings and modpack version. Files added since then are removed. Logs are kept. |
+| **Some files** | Replaces the paths chosen in the backup task and leaves the rest alone. |
+
+Unless you clear the checkbox, the current state is backed up first, so a restore can also be undone.
+
+The whole archive is extracted and checked before any file of the server is touched. If the backup is damaged or the disk is full, nothing changes. If Cubel is interrupted halfway, it puts the previous files back the next time it starts.
 
 <Aside type="note">
-Backups created with default settings contain the world folder(s) at the archive root, so extracting into the server directory puts everything back where it belongs.
+Restoring needs enough free disk space for a second copy of the files while it works.
 </Aside>

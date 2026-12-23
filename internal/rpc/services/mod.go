@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"connectrpc.com/connect"
 	storage "github.com/Joelpcm/cubel/internal/db"
@@ -238,6 +239,11 @@ func (s *ModService) ImportUploadedMod(ctx context.Context, req *connect.Request
 	if err != nil {
 		s.log.Error("Failed to get upload session: %v", err)
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("upload session not found or not completed"))
+	}
+
+	// The name comes from the browser: it must not point outside the mods folder
+	if !filepath.IsLocal(originalFilename) || strings.ContainsAny(originalFilename, `/\`) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid file name"))
 	}
 
 	// Validate file is appropriate for this mod loader

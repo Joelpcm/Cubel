@@ -14,6 +14,7 @@ import (
 	"github.com/Joelpcm/cubel/internal/docker"
 	"github.com/Joelpcm/cubel/internal/module"
 	"github.com/Joelpcm/cubel/internal/proxy"
+	"github.com/Joelpcm/cubel/internal/rbac"
 	"github.com/Joelpcm/cubel/pkg/logger"
 	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
 	"github.com/Joelpcm/cubel/pkg/proto/cubel/v1/cubelv1connect"
@@ -34,6 +35,7 @@ type ModuleService struct {
 	config        *config.Config
 	log           *logger.Logger
 	logStreamer   *logger.LogStreamer
+	enforcer      *rbac.Enforcer
 }
 
 // NewModuleService creates a new module service
@@ -45,6 +47,7 @@ func NewModuleService(
 	authManager *auth.Manager,
 	cfg *config.Config,
 	logStreamer *logger.LogStreamer,
+	enforcer *rbac.Enforcer,
 	log *logger.Logger,
 ) *ModuleService {
 	return &ModuleService{
@@ -55,6 +58,7 @@ func NewModuleService(
 		authManager:   authManager,
 		config:        cfg,
 		logStreamer:   logStreamer,
+		enforcer:      enforcer,
 		log:           log,
 	}
 }
@@ -279,6 +283,12 @@ func (s *ModuleService) CreateModuleTemplate(ctx context.Context, req *connect.R
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("docker_image is required"))
 	}
 
+	if !sameVolumes(msg.DefaultVolumes, "") {
+		if err := requireHostAccess(ctx, s.enforcer); err != nil {
+			return nil, err
+		}
+	}
+
 	// Check for duplicate name
 	if _, err := s.store.GetModuleTemplateByName(ctx, msg.Name); err == nil {
 		return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("template with this name already exists"))
@@ -351,6 +361,11 @@ func (s *ModuleService) UpdateModuleTemplate(ctx context.Context, req *connect.R
 		template.DefaultEnv = *msg.DefaultEnv
 	}
 	if msg.DefaultVolumes != nil {
+		if !sameVolumes(*msg.DefaultVolumes, template.DefaultVolumes) && !sameVolumes(*msg.DefaultVolumes, "") {
+			if err := requireHostAccess(ctx, s.enforcer); err != nil {
+				return nil, err
+			}
+		}
 		template.DefaultVolumes = *msg.DefaultVolumes
 	}
 	if msg.HealthCheckPath != nil {
@@ -573,6 +588,12 @@ func (s *ModuleService) CreateModule(ctx context.Context, req *connect.Request[v
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("template not found"))
 	}
 
+	if !sameVolumes(msg.VolumeOverrides, "") && !sameVolumes(msg.VolumeOverrides, template.DefaultVolumes) {
+		if err := requireHostAccess(ctx, s.enforcer); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := s.moduleManager.CheckBedrockSupport(ctx, template.ID, msg.EnvOverrides, server); err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
@@ -753,6 +774,14 @@ func (s *ModuleService) UpdateModule(ctx context.Context, req *connect.Request[v
 	}
 	if msg.VolumeOverrides != nil {
 		if *msg.VolumeOverrides != module.VolumeOverrides {
+			template, err := s.store.GetModuleTemplate(ctx, module.TemplateID)
+			allowed := sameVolumes(*msg.VolumeOverrides, "") || sameVolumes(*msg.VolumeOverrides, module.VolumeOverrides) ||
+				(err == nil && sameVolumes(*msg.VolumeOverrides, template.DefaultVolumes))
+			if !allowed {
+				if err := requireHostAccess(ctx, s.enforcer); err != nil {
+					return nil, err
+				}
+			}
 			module.VolumeOverrides = *msg.VolumeOverrides
 			needsRecreate = true
 		}

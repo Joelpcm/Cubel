@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -151,7 +152,7 @@ func ExtractArchive(ctx context.Context, archivePath string, destPath string, co
 		targetPath := filepath.Join(destPath, f.NameInArchive)
 
 		// No sneaky traversals
-		if !strings.HasPrefix(filepath.Clean(targetPath), filepath.Clean(destPath)) {
+		if !filepath.IsLocal(f.NameInArchive) {
 			return fmt.Errorf("illegal file path in archive: %s", f.NameInArchive)
 		}
 
@@ -277,8 +278,30 @@ func zipMethod(name string) uint16 {
 // When compress is false all entries are stored uncompressed.
 // Returns the number of files archived.
 func CreateZipToWriter(paths []string, basePath string, w io.Writer, compress bool) (int, error) {
+	return writeZip(paths, basePath, w, ZipOptions{Compress: compress})
+}
+
+// ZipOptions controls how an archive is written.
+type ZipOptions struct {
+	Compress bool
+	Comment  string          // Stored in the archive itself
+	Context  context.Context // Stops writing when it is done
+}
+
+func writeZip(paths []string, basePath string, w io.Writer, opts ZipOptions) (count int, err error) {
+	compress := opts.Compress
 	zw := zip.NewWriter(w)
-	defer zw.Close()
+	defer func() {
+		// The index is written on close: without it the archive is unusable
+		if closeErr := zw.Close(); err == nil && closeErr != nil {
+			err = closeErr
+		}
+	}()
+	if opts.Comment != "" {
+		if err := zw.SetComment(opts.Comment); err != nil {
+			return 0, err
+		}
+	}
 
 	method := func(name string) uint16 {
 		if !compress {
@@ -287,7 +310,6 @@ func CreateZipToWriter(paths []string, basePath string, w io.Writer, compress bo
 		return zipMethod(name)
 	}
 
-	count := 0
 	for _, p := range paths {
 		fullPath := filepath.Join(basePath, p)
 		info, err := os.Stat(fullPath)
@@ -297,16 +319,35 @@ func CreateZipToWriter(paths []string, basePath string, w io.Writer, compress bo
 
 		if info.IsDir() {
 			err = filepath.WalkDir(fullPath, func(path string, d fs.DirEntry, err error) error {
+				// A running server deletes files while they are being archived
+				if errors.Is(err, fs.ErrNotExist) && path != fullPath {
+					return nil
+				}
 				if err != nil {
 					return err
 				}
+				if opts.Context != nil && opts.Context.Err() != nil {
+					return opts.Context.Err()
+				}
 				rel, _ := filepath.Rel(basePath, path)
+				rel = filepath.ToSlash(rel)
 				if d.IsDir() {
 					// Add directory entry with trailing slash
 					_, err := zw.Create(rel + "/")
 					return err
 				}
-				fi, err := d.Info()
+				f, err := openRegular(path)
+				if errors.Is(err, fs.ErrNotExist) {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				if f == nil {
+					return nil
+				}
+				defer f.Close()
+				fi, err := f.Stat()
 				if err != nil {
 					return err
 				}
@@ -320,11 +361,6 @@ func CreateZipToWriter(paths []string, basePath string, w io.Writer, compress bo
 				if err != nil {
 					return err
 				}
-				f, err := os.Open(path)
-				if err != nil {
-					return err
-				}
-				defer f.Close()
 				_, err = io.Copy(writer, f)
 				count++
 				return err
@@ -337,7 +373,7 @@ func CreateZipToWriter(paths []string, basePath string, w io.Writer, compress bo
 			if err != nil {
 				return count, fmt.Errorf("failed to create header for %s: %w", p, err)
 			}
-			header.Name = p
+			header.Name = filepath.ToSlash(p)
 			header.Method = method(p)
 			writer, err := zw.CreateHeader(header)
 			if err != nil {
@@ -358,15 +394,30 @@ func CreateZipToWriter(paths []string, basePath string, w io.Writer, compress bo
 	return count, nil
 }
 
+// openRegular opens a file following links. Returns nil for anything that is
+// not a regular file: opening a pipe, for example, would block forever.
+func openRegular(path string) (*os.File, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil
+	}
+	return os.Open(path)
+}
+
 // CreateZipArchive creates a zip archive file on disk from the given paths.
-func CreateZipArchive(paths []string, basePath string, destPath string, compress bool) (int, error) {
+func CreateZipArchive(paths []string, basePath string, destPath string, opts ZipOptions) (int, error) {
 	f, err := os.Create(destPath)
 	if err != nil {
 		return 0, fmt.Errorf("failed to create archive file: %w", err)
 	}
-	defer f.Close()
 
-	count, err := CreateZipToWriter(paths, basePath, f, compress)
+	count, err := writeZip(paths, basePath, f, opts)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
 	if err != nil {
 		os.Remove(destPath)
 		return 0, err

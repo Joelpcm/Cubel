@@ -15,15 +15,19 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/Joelpcm/cubel/internal/backup"
 	"github.com/Joelpcm/cubel/internal/command"
 	"github.com/Joelpcm/cubel/internal/config"
 	storage "github.com/Joelpcm/cubel/internal/db"
 	"github.com/Joelpcm/cubel/internal/docker"
 	"github.com/Joelpcm/cubel/internal/events"
+	"github.com/Joelpcm/cubel/internal/indexers"
 	"github.com/Joelpcm/cubel/internal/metrics"
 	"github.com/Joelpcm/cubel/internal/minecraft"
 	"github.com/Joelpcm/cubel/internal/module"
+	"github.com/Joelpcm/cubel/internal/operation"
 	"github.com/Joelpcm/cubel/internal/proxy"
+	"github.com/Joelpcm/cubel/internal/rbac"
 	"github.com/Joelpcm/cubel/pkg/files"
 	"github.com/Joelpcm/cubel/pkg/logger"
 	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
@@ -47,10 +51,13 @@ type ServerService struct {
 	metricsCollector *metrics.Collector
 	moduleManager    *module.Manager
 	bus              *events.Bus
+	backups          *backup.Manager
+	operations       *operation.Tracker
+	enforcer         *rbac.Enforcer
 }
 
 // NewServerService creates a new server service
-func NewServerService(store *storage.Store, docker *docker.Client, sender *command.Sender, config *config.Config, proxy *proxy.Manager, logStreamer *logger.LogStreamer, metricsCollector *metrics.Collector, moduleManager *module.Manager, bus *events.Bus, log *logger.Logger) *ServerService {
+func NewServerService(store *storage.Store, docker *docker.Client, sender *command.Sender, config *config.Config, proxy *proxy.Manager, logStreamer *logger.LogStreamer, metricsCollector *metrics.Collector, moduleManager *module.Manager, bus *events.Bus, backups *backup.Manager, operations *operation.Tracker, enforcer *rbac.Enforcer, log *logger.Logger) *ServerService {
 	return &ServerService{
 		store:            store,
 		docker:           docker,
@@ -62,6 +69,9 @@ func NewServerService(store *storage.Store, docker *docker.Client, sender *comma
 		metricsCollector: metricsCollector,
 		moduleManager:    moduleManager,
 		bus:              bus,
+		backups:          backups,
+		operations:       operations,
+		enforcer:         enforcer,
 	}
 }
 
@@ -358,8 +368,16 @@ func (s *ServerService) GetServer(ctx context.Context, req *connect.Request[v1.G
 func (s *ServerService) CreateServer(ctx context.Context, req *connect.Request[v1.CreateServerRequest]) (*connect.Response[v1.CreateServerResponse], error) {
 	msg := req.Msg
 
+	if grantsHostAccess(nil, msg.DockerOverrides) {
+		if err := requireHostAccess(ctx, s.enforcer); err != nil {
+			return nil, err
+		}
+	}
+
 	// Convert mod loader from proto
 	modLoader := protoModLoaderToDB(msg.ModLoader)
+
+	var pinnedVersion *indexers.ModpackFile
 
 	// If modpack is selected, load it and derive settings
 	var modpackURL string
@@ -382,6 +400,18 @@ func (s *ServerService) CreateServer(ctx context.Context, req *connect.Request[v
 		// Uploaded Modrinth packs (.mrpack) are installed by the Modrinth server type
 		if _, ok := s.manualMrpackPath(ctx, modpack); ok {
 			modLoader = storage.ModLoaderModrinth
+		}
+
+		// A fixed version of a Modrinth pack decides the Minecraft version
+		if modpack.Indexer == "modrinth" && msg.ModpackVersionId != "" && msg.ModpackVersionId != "latest" {
+			pinnedVersion, err = s.findModrinthVersion(ctx, modpack.IndexerID, msg.ModpackVersionId)
+			if err != nil {
+				return nil, err
+			}
+			if mcVersion := versionFor(pinnedVersion.GameVersions, msg.McVersion); mcVersion != msg.McVersion {
+				msg.McVersion = mcVersion
+				msg.DockerImage = ""
+			}
 		}
 
 		// Get MC version from modpack if not explicitly set
@@ -654,23 +684,7 @@ func (s *ServerService) CreateServer(ctx context.Context, req *connect.Request[v
 				serverConfig.CFPageURL = &modpackURL
 			}
 		} else if modpack != nil && modpack.Indexer == "modrinth" {
-			var projectSpec string
-			if msg.ModpackVersionId != "" && msg.ModpackVersionId != "latest" {
-				projectSpec = fmt.Sprintf("%s:%s", modpack.IndexerID, msg.ModpackVersionId)
-				s.log.Info("Using specific Modrinth version: %s", projectSpec)
-			} else {
-				projectSpec = modpack.IndexerID
-				s.log.Info("Using latest Modrinth version for project: %s", projectSpec)
-			}
-			serverConfig.ModrinthModpack = &projectSpec
-			downloadDeps := "required"
-			serverConfig.ModrinthDownloadDependencies = &downloadDeps
-
-			// Only set version type when using latest
-			if msg.ModpackVersionId == "" || msg.ModpackVersionId == "latest" {
-				versionType := "release"
-				serverConfig.ModrinthModpackVersionType = &versionType
-			}
+			setModrinthPack(serverConfig, modpack.IndexerID, pinnedVersion)
 		}
 
 		// Update config with modpack settings
@@ -887,6 +901,12 @@ func (s *ServerService) UpdateServer(ctx context.Context, req *connect.Request[v
 			}
 		}
 
+		if grantsHostAccess(server.DockerOverrides, msg.DockerOverrides) {
+			if err := requireHostAccess(ctx, s.enforcer); err != nil {
+				return nil, err
+			}
+		}
+
 		server.DockerOverrides = msg.DockerOverrides
 		needsRecreation = true
 	}
@@ -928,21 +948,15 @@ func (s *ServerService) UpdateServer(ctx context.Context, req *connect.Request[v
 				server.ModLoader = storage.ModLoaderModrinth
 				needsRecreation = true
 
-				var projectSpec string
+				var version *indexers.ModpackFile
 				if msg.ModpackVersionId != "" && msg.ModpackVersionId != "latest" {
-					projectSpec = fmt.Sprintf("%s:%s", modpack.IndexerID, msg.ModpackVersionId)
-				} else {
-					projectSpec = modpack.IndexerID
+					version, err = s.findModrinthVersion(ctx, modpack.IndexerID, msg.ModpackVersionId)
+					if err != nil {
+						return nil, err
+					}
+					s.setMinecraftVersion(server, versionFor(version.GameVersions, server.MCVersion))
 				}
-				serverConfig.ModrinthModpack = &projectSpec
-
-				downloadDeps := "required"
-				serverConfig.ModrinthDownloadDependencies = &downloadDeps
-
-				if msg.ModpackVersionId == "" || msg.ModpackVersionId == "latest" {
-					versionType := "release"
-					serverConfig.ModrinthModpackVersionType = &versionType
-				}
+				setModrinthPack(serverConfig, modpack.IndexerID, version)
 			}
 
 			if err := s.store.UpdateServerConfig(ctx, serverConfig); err != nil {
@@ -1616,5 +1630,6 @@ func installManualMrpack(sourcePath, dataPath string, serverConfig *storage.Serv
 	}
 	modrinthModpack := "/data/modpack.mrpack"
 	serverConfig.ModrinthModpack = &modrinthModpack
+	serverConfig.ModrinthVersion = nil
 	return nil
 }

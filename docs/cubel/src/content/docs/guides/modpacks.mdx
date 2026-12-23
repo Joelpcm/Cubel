@@ -1,0 +1,36 @@
+---
+title: Modpacks
+description: Choose, update and roll back the version of a modpack
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+When you create a server from a modpack, Cubel picks its newest release and **stays on it**. Everyone who joins needs the same version, so a server that updated itself on a restart would lock out the players who have not updated yet.
+
+## Changing the version
+
+Open the **Modpack** tab of the server. It shows the installed version and the newest one for the Minecraft version of the server. Choose a version and press the button. Cubel then:
+
+1. Stops the server.
+2. Backs up the whole server, unless you clear the checkbox.
+3. Installs the new version and starts the server, if it was running. If it was stopped, the version is installed the next time you start it.
+
+If the server closes while starting, Cubel leaves it stopped and offers to **restore the previous state**. The reason is in the **Console** tab.
+
+<Aside type="caution">
+A new version can replace the settings of the mods that you have edited. The backup still has the old ones: download it from the **Backups** tab if you need them.
+</Aside>
+
+## Going back to an older version
+
+Restore the whole-server backup made before the update rather than choosing the older version: worlds do not always survive opening in an older version of the mods or of Minecraft.
+
+## Always the newest
+
+Choosing **Always the newest** makes the server look for a new release every time it starts. No backup is made in that case, so add a backup task for the server.
+
+## Which modpacks
+
+- **Modrinth**: all versions can be chosen.
+- **CurseForge**: needs a CurseForge API key in the settings.
+- **Uploaded files** (`.mrpack` or `.zip`): there is no list of versions to choose from.

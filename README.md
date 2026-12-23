@@ -25,7 +25,8 @@ It is an independent continuation of [DiscoPanel](https://github.com/discohaus/d
 
 - **Docker-powered**: vanilla, modded, different versions, side by side without conflicts
 - **Smart proxy**: players connect through custom hostnames with a single open port
-- **Modpacks**: CurseForge integration and Modrinth `.mrpack` uploads
+- **Modpacks**: install them from Modrinth or CurseForge, change their version from the panel and go back if it goes wrong ([guide](docs/cubel/src/content/docs/guides/modpacks.mdx))
+- **Backups**: by hand, on a schedule or before each modpack change, and restored with one button ([guide](docs/cubel/src/content/docs/guides/backups.mdx))
 - **Auto-everything**: auto-start, auto-stop, auto-pause, scheduled tasks and backups
 - **API**: everything the web does is available through a documented API (see `proto/cubel/v1`)
 

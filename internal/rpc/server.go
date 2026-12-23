@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
 	"connectrpc.com/grpcreflect"
 	"github.com/Joelpcm/cubel/internal/auth"
+	"github.com/Joelpcm/cubel/internal/backup"
 	"github.com/Joelpcm/cubel/internal/command"
 	"github.com/Joelpcm/cubel/internal/config"
 	storage "github.com/Joelpcm/cubel/internal/db"
@@ -17,6 +19,7 @@ import (
 	"github.com/Joelpcm/cubel/internal/events"
 	"github.com/Joelpcm/cubel/internal/metrics"
 	"github.com/Joelpcm/cubel/internal/module"
+	"github.com/Joelpcm/cubel/internal/operation"
 	"github.com/Joelpcm/cubel/internal/proxy"
 	"github.com/Joelpcm/cubel/internal/rbac"
 	"github.com/Joelpcm/cubel/internal/rpc/handlers"
@@ -54,10 +57,12 @@ type Server struct {
 	uploadManager    *upload.Manager
 	downloadManager  *download.Manager
 	wsHub            *ws.Hub
+	backups          *backup.Manager
+	operations       *operation.Tracker
 }
 
 // Creates new Connect RPC server
-func NewServer(store *storage.Store, docker *docker.Client, sender *command.Sender, cfg *config.Config, proxyManager *proxy.Manager, sched *scheduler.Scheduler, metricsCollector *metrics.Collector, moduleManager *module.Manager, bus *events.Bus, log *logger.Logger) *Server {
+func NewServer(store *storage.Store, docker *docker.Client, sender *command.Sender, cfg *config.Config, proxyManager *proxy.Manager, sched *scheduler.Scheduler, metricsCollector *metrics.Collector, moduleManager *module.Manager, bus *events.Bus, backups *backup.Manager, operations *operation.Tracker, log *logger.Logger) *Server {
 	// Initialize RBAC enforcer
 	enforcer, err := rbac.NewEnforcer(store.DB())
 	if err != nil {
@@ -115,6 +120,8 @@ func NewServer(store *storage.Store, docker *docker.Client, sender *command.Send
 		uploadManager:    uploadManager,
 		downloadManager:  downloadManager,
 		wsHub:            wsHub,
+		backups:          backups,
+		operations:       operations,
 	}
 
 	s.setupHandler()
@@ -129,6 +136,7 @@ func (s *Server) setupHandler() {
 	interceptors := []connect.Interceptor{
 		s.loggingInterceptor(),
 		s.authInterceptor(),
+		s.lockInterceptor(),
 	}
 
 	opts := []connect.HandlerOption{
@@ -145,6 +153,7 @@ func (s *Server) setupHandler() {
 	// Add reflection for gRPC clients
 	reflector := grpcreflect.NewStaticReflector(
 		cubelv1connect.AuthServiceName,
+		cubelv1connect.BackupServiceName,
 		cubelv1connect.ConfigServiceName,
 		cubelv1connect.FileServiceName,
 		cubelv1connect.MinecraftServiceName,
@@ -184,7 +193,7 @@ func (s *Server) setupHandler() {
 	s.setupFrontend(mux)
 
 	// h2c HTTP/2 cleartext
-	s.handler = h2c.NewHandler(mux, &http2.Server{})
+	s.handler = h2c.NewHandler(allowSlowCalls(mux), &http2.Server{})
 }
 
 // Registers all Connect RPC service handlers
@@ -197,12 +206,13 @@ func (s *Server) registerServices(mux *http.ServeMux, opts []connect.HandlerOpti
 	modService := services.NewModService(s.store, s.docker, s.uploadManager, s.log)
 	modpackService := services.NewModpackService(s.store, s.config, s.uploadManager, s.log)
 	proxyService := services.NewProxyService(s.store, s.docker, s.proxyManager, s.config, s.logStreamer, s.log)
-	serverService := services.NewServerService(s.store, s.docker, s.sender, s.config, s.proxyManager, s.logStreamer, s.metricsCollector, s.moduleManager, s.bus, s.log)
+	serverService := services.NewServerService(s.store, s.docker, s.sender, s.config, s.proxyManager, s.logStreamer, s.metricsCollector, s.moduleManager, s.bus, s.backups, s.operations, s.enforcer, s.log)
+	backupService := services.NewBackupService(serverService, s.downloadManager)
 	supportService := services.NewSupportService(s.store, s.docker, s.config, s.log)
 	taskService := services.NewTaskService(s.store, s.scheduler, s.log)
 	userService := services.NewUserService(s.store, s.authManager, s.log)
 	roleService := services.NewRoleService(s.store, s.enforcer, s.log)
-	moduleService := services.NewModuleService(s.store, s.docker, s.moduleManager, s.proxyManager, s.authManager, s.config, s.logStreamer, s.log)
+	moduleService := services.NewModuleService(s.store, s.docker, s.moduleManager, s.proxyManager, s.authManager, s.config, s.logStreamer, s.enforcer, s.log)
 	uploadService := services.NewUploadService(s.uploadManager, s.config, s.log)
 
 	// Register service handlers
@@ -229,6 +239,9 @@ func (s *Server) registerServices(mux *http.ServeMux, opts []connect.HandlerOpti
 
 	serverPath, serverHandler := cubelv1connect.NewServerServiceHandler(serverService, opts...)
 	mux.Handle(serverPath, serverHandler)
+
+	backupPath, backupHandler := cubelv1connect.NewBackupServiceHandler(backupService, opts...)
+	mux.Handle(backupPath, backupHandler)
 
 	supportPath, supportHandler := cubelv1connect.NewSupportServiceHandler(supportService, opts...)
 	mux.Handle(supportPath, supportHandler)
@@ -316,12 +329,45 @@ func (s *Server) authInterceptor() connect.UnaryInterceptorFunc {
 	}
 }
 
+// lockInterceptor refuses to start, stop or change a server while a restore or
+// a modpack update is replacing its files.
+func (s *Server) lockInterceptor() connect.UnaryInterceptorFunc {
+	return func(next connect.UnaryFunc) connect.UnaryFunc {
+		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+			if field := rbac.ServerChanged(req.Spec().Procedure); field != "" {
+				if s.operations.Locked(extractObjectID(req, field)) {
+					return nil, connect.NewError(connect.CodeFailedPrecondition, operation.ErrBusy)
+				}
+			}
+			return next(ctx, req)
+		}
+	}
+}
+
+// slowCallTimeout is how long an API call may take. Stopping a modded server or
+// downloading its image takes longer than the general timeouts of the server,
+// which would cut the connection and cancel the work halfway.
+const slowCallTimeout = 10 * time.Minute
+
+func allowSlowCalls(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/cubel.v1.") {
+			deadline := time.Now().Add(slowCallTimeout)
+			rc := http.NewResponseController(w)
+			rc.SetReadDeadline(deadline)
+			rc.SetWriteDeadline(deadline)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // pollingProcedures lists endpoints that are called frequently and should be excluded from logging.
 var pollingProcedures = []string{
 	"/cubel.v1.AuthService/GetAuthStatus",
 	"/cubel.v1.ServerService/ListServers",
 	"/cubel.v1.ServerService/GetServer",
 	"/cubel.v1.ServerService/GetServerLogs",
+	"/cubel.v1.ServerService/GetServerOperation",
 	"/cubel.v1.ProxyService/GetProxyStatus",
 	"/cubel.v1.SupportService/GetApplicationLogs",
 	"/cubel.v1.UploadService/UploadChunk",

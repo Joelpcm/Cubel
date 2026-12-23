@@ -1,0 +1,100 @@
+syntax = "proto3";
+
+package cubel.v1;
+
+import "cubel/v1/server.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/Joelpcm/cubel/pkg/proto/cubel/v1;cubelv1";
+
+// Server backups: list, create, restore, download and delete
+service BackupService {
+  // List the backups of a server, newest first
+  rpc ListBackups(ListBackupsRequest) returns (ListBackupsResponse);
+  // Start creating a backup in the background
+  rpc CreateBackup(CreateBackupRequest) returns (CreateBackupResponse);
+  // Start restoring a backup in the background
+  rpc RestoreBackup(RestoreBackupRequest) returns (RestoreBackupResponse);
+  // Delete a backup file
+  rpc DeleteBackup(DeleteBackupRequest) returns (DeleteBackupResponse);
+  // Prepare a backup for download
+  rpc InitBackupDownload(InitBackupDownloadRequest) returns (InitBackupDownloadResponse);
+}
+
+// What a backup contains
+enum BackupScope {
+  // Unknown contents (backups made by older versions)
+  BACKUP_SCOPE_UNSPECIFIED = 0;
+  // World folders only
+  BACKUP_SCOPE_WORLD = 1;
+  // The whole server except logs
+  BACKUP_SCOPE_FULL = 2;
+  // Paths chosen in a backup task
+  BACKUP_SCOPE_CUSTOM = 3;
+}
+
+// A backup archive of a server
+message Backup {
+  string name = 1; // File name, unique per server
+  int64 size = 2; // Bytes
+  google.protobuf.Timestamp created_at = 3;
+  BackupScope scope = 4;
+  string reason = 5; // manual, scheduled, before-update, before-restore or empty
+  string mc_version = 6; // Minecraft version when the backup was made
+  string modpack_version = 7; // Readable modpack version when the backup was made
+}
+
+// Request backups of a server
+message ListBackupsRequest {
+  string server_id = 1;
+}
+
+// Backups of a server
+message ListBackupsResponse {
+  repeated Backup backups = 1;
+}
+
+// Create a backup
+message CreateBackupRequest {
+  string server_id = 1;
+  BackupScope scope = 2; // World or full
+}
+
+// Backup started
+message CreateBackupResponse {
+  ServerOperation operation = 1;
+}
+
+// Restore a backup
+message RestoreBackupRequest {
+  string server_id = 1;
+  string name = 2;
+  bool skip_safety_backup = 3; // Do not back up the current state first
+}
+
+// Restore started
+message RestoreBackupResponse {
+  ServerOperation operation = 1;
+}
+
+// Delete a backup
+message DeleteBackupRequest {
+  string server_id = 1;
+  string name = 2;
+}
+
+// Backup deleted
+message DeleteBackupResponse {}
+
+// Prepare a backup download
+message InitBackupDownloadRequest {
+  string server_id = 1;
+  string name = 2;
+}
+
+// Download session, to be used with /api/v1/download/{session_id}
+message InitBackupDownloadResponse {
+  string session_id = 1;
+  string filename = 2;
+  int64 total_size = 3;
+}

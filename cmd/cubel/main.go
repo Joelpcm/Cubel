@@ -8,9 +8,11 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/Joelpcm/cubel/internal/backup"
 	"github.com/Joelpcm/cubel/internal/command"
 	"github.com/Joelpcm/cubel/internal/config"
 	storage "github.com/Joelpcm/cubel/internal/db"
@@ -18,6 +20,7 @@ import (
 	"github.com/Joelpcm/cubel/internal/events"
 	"github.com/Joelpcm/cubel/internal/metrics"
 	"github.com/Joelpcm/cubel/internal/module"
+	"github.com/Joelpcm/cubel/internal/operation"
 	"github.com/Joelpcm/cubel/internal/proxy"
 	"github.com/Joelpcm/cubel/internal/rpc"
 	"github.com/Joelpcm/cubel/internal/scheduler"
@@ -170,8 +173,17 @@ func main() {
 	// Initialize metrics collector
 	metricsCollector := metrics.NewCollector(store, dockerClient, sender, cfg, eventBus, log)
 
+	// Backups, and the tracker that keeps long tasks on a server from overlapping
+	backupManager := backup.NewManager(cfg.Storage.BackupDir, store, sender, log)
+	operations := operation.NewTracker()
+	for _, server := range servers {
+		if err := backup.RecoverInterrupted(server.DataPath); err != nil {
+			log.Error("Failed to undo an interrupted restore of server %s: %v", server.Name, err)
+		}
+	}
+
 	// Initialize task scheduler
-	taskScheduler := scheduler.NewScheduler(store, dockerClient, sender, cfg, metricsCollector, log, scheduler.Config{
+	taskScheduler := scheduler.NewScheduler(store, dockerClient, sender, cfg, metricsCollector, backupManager, operations, log, scheduler.Config{
 		CheckInterval: time.Duration(cfg.Docker.SyncInterval) * time.Second, // Use same interval as container status monitor
 	})
 
@@ -204,7 +216,7 @@ func main() {
 	defer metricsCollector.Stop()
 
 	// Initialize RPC server with full configuration
-	rpcServer := rpc.NewServer(store, dockerClient, sender, cfg, proxyManager, taskScheduler, metricsCollector, moduleManager, eventBus, log)
+	rpcServer := rpc.NewServer(store, dockerClient, sender, cfg, proxyManager, taskScheduler, metricsCollector, moduleManager, eventBus, backupManager, operations, log)
 
 	// Print recovery key
 	if key := rpcServer.RecoveryKey(); key != "" {
@@ -373,7 +385,7 @@ func main() {
 	close(stopSessionCleanup)
 
 	// Graceful shutdown with timeout
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), (docker.ServerStopTimeout+15)*time.Second)
 	defer cancel()
 
 	// Stop managed containers if auto-stop is enabled
@@ -383,16 +395,22 @@ func main() {
 		log.Error("Unable to list managed containers prior to shutdown: %v", lsErr)
 	}
 
+	var stopping sync.WaitGroup
 	for _, server := range managedServers {
 		if server.Detached {
 			log.Info("Skipping shutdown of detached server: %s", server.Name)
 		} else if server.Status == storage.StatusRunning {
 			log.Info("Stopping managed container for server: %s", server.Name)
-			if _, err := dockerClient.StopContainer(ctx, server.ContainerID); err != nil {
-				log.Error("Failed to stop container %s: %v", server.ContainerID, err)
-			}
+			stopping.Add(1)
+			go func() {
+				defer stopping.Done()
+				if _, err := dockerClient.StopContainer(ctx, server.ContainerID); err != nil {
+					log.Error("Failed to stop container %s: %v", server.ContainerID, err)
+				}
+			}()
 		}
 	}
+	stopping.Wait()
 
 	if err := srv.Shutdown(ctx); err != nil {
 		log.Error("Server forced to shutdown: %v", err)

@@ -195,6 +195,13 @@
 				modLoader: ''
 			});
 			modpackVersions = data.versions || [];
+			if (selectedModpack?.indexer === 'modrinth') {
+				// Stay on today's version unless asked otherwise: a server that updates itself
+				// on a restart locks out everyone who still has the previous version
+				const latest =
+					modpackVersions.find((v) => v.releaseType === 'release') || modpackVersions[0];
+				selectedVersionId = latest?.id || '';
+			}
 		} catch (error) {
 			console.error('Failed to load modpack versions:', error);
 			modpackVersions = [];
@@ -286,17 +293,10 @@
 		loading = true;
 		try {
 			// Add modpack ID and version to the request if selected
-			// For Modrinth, we need to send versionNumber instead of ID for better compatibility
-			const selectedVersion = modpackVersions.find((v) => v.id === selectedVersionId);
-			const versionToSend =
-				selectedModpack?.indexer === 'modrinth' && selectedVersion?.versionNumber
-					? selectedVersion.versionNumber
-					: selectedVersionId;
-
 			const createRequest = {
 				...formData,
 				modpackId: selectedModpack?.id || '',
-				modpackVersionId: versionToSend || '',
+				modpackVersionId: selectedVersionId || '',
 				// When using proxy with hostname, set port to 0 to indicate proxy usage
 				port: useProxyMode ? 0 : formData.port
 			};
@@ -444,11 +444,17 @@
 																	{selectedVersionId
 																		? modpackVersions.find((v) => v.id === selectedVersionId)
 																				?.displayName || 'Latest'
-																		: 'Latest version'}
+																		: selectedModpack.indexer === 'modrinth'
+																			? 'Always the latest (updates when it starts)'
+																			: 'Latest version'}
 																</span>
 															</SelectTrigger>
 															<SelectContent>
-																<SelectItem value="">Latest version</SelectItem>
+																<SelectItem value=""
+																	>{selectedModpack.indexer === 'modrinth'
+																		? 'Always the latest (updates when it starts)'
+																		: 'Latest version'}</SelectItem
+																>
 																{#each modpackVersions as version (version.id)}
 																	<SelectItem value={version.id}>
 																		{version.displayName}
@@ -903,8 +909,7 @@
 										>Detached Mode</Label
 									>
 									<p class="text-xs text-muted-foreground">
-										Server continues running when Cubel stops (not available for proxied
-										servers)
+										Server continues running when Cubel stops (not available for proxied servers)
 									</p>
 								</div>
 								<Switch

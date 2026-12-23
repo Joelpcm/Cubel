@@ -517,6 +517,19 @@ func (c *Client) StartContainer(ctx context.Context, containerID string) error {
 	return nil
 }
 
+// ServerStopTimeout is how many seconds a Minecraft server has to stop by itself
+const ServerStopTimeout = 60
+
+// RestartCount returns how many times Docker has restarted a container after
+// it exited by itself.
+func (c *Client) RestartCount(ctx context.Context, containerID string) (int, error) {
+	inspect, err := c.docker.ContainerInspect(ctx, containerID)
+	if err != nil {
+		return 0, err
+	}
+	return inspect.RestartCount, nil
+}
+
 // StopContainer stops a container. Returns (containerFound, error).
 // If container doesn't exist, returns (false, nil) so caller can clean up stale references.
 func (c *Client) StopContainer(ctx context.Context, containerID string) (bool, error) {
@@ -525,8 +538,15 @@ func (c *Client) StopContainer(ctx context.Context, containerID string) (bool, e
 		c.logStreamer.StopStreaming(containerID)
 	}
 
-	// First try graceful stop with a short timeout
+	// A Minecraft server saves the world before exiting. Killing it halfway loses
+	// progress, and with many mods it can take a while. Docker returns as soon as
+	// the container has stopped.
 	timeout := 5 // seconds
+	if inspect, err := c.docker.ContainerInspect(ctx, containerID); err == nil && inspect.Config != nil {
+		if inspect.Config.Labels["cubel.server.id"] != "" {
+			timeout = ServerStopTimeout
+		}
+	}
 	err := c.docker.ContainerStop(ctx, containerID, container.StopOptions{
 		Timeout: &timeout,
 	})
@@ -595,7 +615,7 @@ func (c *Client) RecreateContainer(ctx context.Context, oldContainerID string, s
 		if err != nil {
 			// Container may not exist, that's ok - continue with creation
 			c.log.Debug("Container %s not found during recreation: %v", oldContainerID, err)
-		} else if status == models.StatusRunning || status == models.StatusUnhealthy {
+		} else if status == models.StatusRunning || status == models.StatusStarting || status == models.StatusUnhealthy {
 			result.WasRunning = true
 			if _, err := c.StopContainer(ctx, oldContainerID); err != nil {
 				return nil, fmt.Errorf("failed to stop container: %w", err)

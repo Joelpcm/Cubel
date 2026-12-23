@@ -10,12 +10,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
 
+	"github.com/Joelpcm/cubel/internal/backup"
 	"github.com/Joelpcm/cubel/internal/command"
 	appconfig "github.com/Joelpcm/cubel/internal/config"
 	storage "github.com/Joelpcm/cubel/internal/db"
 	"github.com/Joelpcm/cubel/internal/docker"
 	"github.com/Joelpcm/cubel/internal/events"
 	"github.com/Joelpcm/cubel/internal/metrics"
+	"github.com/Joelpcm/cubel/internal/operation"
 	"github.com/Joelpcm/cubel/internal/webhook"
 	"github.com/Joelpcm/cubel/pkg/logger"
 	v1 "github.com/Joelpcm/cubel/pkg/proto/cubel/v1"
@@ -28,6 +30,8 @@ type Scheduler struct {
 	sender        *command.Sender
 	appConfig     *appconfig.Config
 	metrics       *metrics.Collector
+	backups       *backup.Manager
+	operations    *operation.Tracker
 	log           *logger.Logger
 	checkInterval time.Duration
 
@@ -62,7 +66,7 @@ func DefaultConfig() Config {
 }
 
 // NewScheduler creates a new task scheduler
-func NewScheduler(store *storage.Store, docker *docker.Client, sender *command.Sender, appCfg *appconfig.Config, metricsCollector *metrics.Collector, log *logger.Logger, config ...Config) *Scheduler {
+func NewScheduler(store *storage.Store, docker *docker.Client, sender *command.Sender, appCfg *appconfig.Config, metricsCollector *metrics.Collector, backups *backup.Manager, operations *operation.Tracker, log *logger.Logger, config ...Config) *Scheduler {
 	cfg := DefaultConfig()
 	if len(config) > 0 {
 		cfg = config[0]
@@ -74,6 +78,8 @@ func NewScheduler(store *storage.Store, docker *docker.Client, sender *command.S
 		sender:            sender,
 		appConfig:         appCfg,
 		metrics:           metricsCollector,
+		backups:           backups,
+		operations:        operations,
 		log:               log,
 		checkInterval:     cfg.CheckInterval,
 		stopChan:          make(chan struct{}),
@@ -382,6 +388,13 @@ func (s *Scheduler) executeTask(task *storage.ScheduledTask, trigger string, eve
 
 // runTaskType dispatches a single execution attempt to the type-specific executor
 func (s *Scheduler) runTaskType(ctx context.Context, server *storage.Server, task *storage.ScheduledTask, eventType v1.TriggeredEventType, eventData map[string]any) (string, error) {
+	switch task.TaskType {
+	case storage.TaskTypeRestart, storage.TaskTypeStart, storage.TaskTypeStop:
+		if s.operations.Locked(server.ID) {
+			return "", operation.ErrBusy
+		}
+	}
+
 	switch task.TaskType {
 	case storage.TaskTypeCommand:
 		return s.executeCommandTask(ctx, server, task)

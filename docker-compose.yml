@@ -4,6 +4,9 @@ services:
     container_name: cubel
     restart: unless-stopped
 
+    # Stopping Cubel stops the servers it manages: give them time to save their worlds
+    stop_grace_period: 90s
+
     # Option 1 (RECOMENDED FOR SIMPLICITY): Use host network mode
     network_mode: host
 

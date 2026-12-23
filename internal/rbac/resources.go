@@ -10,6 +10,7 @@ const (
 	ResourceModuleTemplates = "module_templates"
 	ResourceFiles           = "files"
 	ResourceTasks           = "tasks"
+	ResourceBackups         = "backups"
 	ResourceProxy           = "proxy"
 	ResourceUsers           = "users"
 	ResourceRoles           = "roles"
@@ -46,7 +47,7 @@ var AllActions = []string{
 var AllResources = []string{
 	ResourceServers, ResourceServerConfig, ResourceMods,
 	ResourceModpacks, ResourceModules, ResourceModuleTemplates,
-	ResourceFiles, ResourceTasks, ResourceProxy,
+	ResourceFiles, ResourceTasks, ResourceBackups, ResourceProxy,
 	ResourceUsers, ResourceRoles, ResourceSettings,
 	ResourceSupport, ResourceUploads,
 }
@@ -60,6 +61,7 @@ var ResourceScopeSource = map[string]string{
 	ResourceServerConfig:    ResourceServers,
 	ResourceFiles:           ResourceServers,
 	ResourceMods:            ResourceServers,
+	ResourceBackups:         ResourceServers,
 	ResourceModules:         ResourceModules,
 	ResourceModuleTemplates: ResourceModuleTemplates,
 	ResourceModpacks:        ResourceModpacks,

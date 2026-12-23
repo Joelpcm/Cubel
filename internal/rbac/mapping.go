@@ -1,5 +1,7 @@
 package rbac
 
+import "strings"
+
 // ProcedurePermission maps an RPC procedure to a resource and action.
 type ProcedurePermission struct {
 	Resource      string
@@ -51,6 +53,16 @@ var ProcedurePermissions = map[string]ProcedurePermission{
 	"/cubel.v1.ServerService/RestartServer":        {Resource: ResourceServers, Action: ActionRestart, ObjectIDField: "id"},
 	"/cubel.v1.ServerService/RecreateServer":       {Resource: ResourceServers, Action: ActionRestart, ObjectIDField: "id"},
 	"/cubel.v1.ServerService/SendCommand":          {Resource: ResourceServers, Action: ActionCommand, ObjectIDField: "id"},
+	"/cubel.v1.ServerService/GetServerModpack":     {Resource: ResourceServers, Action: ActionRead, ObjectIDField: "id"},
+	"/cubel.v1.ServerService/UpdateServerModpack":  {Resource: ResourceServers, Action: ActionUpdate, ObjectIDField: "id"},
+	"/cubel.v1.ServerService/GetServerOperation":   {Resource: ResourceServers, Action: ActionRead, ObjectIDField: "id"},
+
+	// ── BackupService ──────────────────────────────────────────────────
+	"/cubel.v1.BackupService/ListBackups":        {Resource: ResourceBackups, Action: ActionRead, ObjectIDField: "server_id"},
+	"/cubel.v1.BackupService/CreateBackup":       {Resource: ResourceBackups, Action: ActionCreate, ObjectIDField: "server_id"},
+	"/cubel.v1.BackupService/RestoreBackup":      {Resource: ResourceBackups, Action: ActionUpdate, ObjectIDField: "server_id"},
+	"/cubel.v1.BackupService/DeleteBackup":       {Resource: ResourceBackups, Action: ActionDelete, ObjectIDField: "server_id"},
+	"/cubel.v1.BackupService/InitBackupDownload": {Resource: ResourceBackups, Action: ActionRead, ObjectIDField: "server_id"},
 
 	// ── AuthService (admin) ───────────────────────────────────────────
 	"/cubel.v1.AuthService/GetAuthConfig":      {Resource: ResourceSettings, Action: ActionRead},
@@ -180,4 +192,24 @@ var ProcedurePermissions = map[string]ProcedurePermission{
 	"/cubel.v1.UploadService/InitUpload":      {Resource: ResourceUploads, Action: ActionCreate},
 	"/cubel.v1.UploadService/UploadChunk":     {Resource: ResourceUploads, Action: ActionCreate},
 	"/cubel.v1.UploadService/CancelUpload":    {Resource: ResourceUploads, Action: ActionDelete},
+}
+
+// changesServer lists the services whose write procedures are refused
+// while a server is being backed up before an update, updated or restored.
+var changesServer = map[string]bool{
+	"ServerService": true,
+	"ConfigService": true,
+	"FileService":   true,
+	"ModService":    true,
+}
+
+// ServerChanged returns the field holding the ID of the server that a
+// procedure changes, or an empty string if it does not change any.
+func ServerChanged(procedure string) string {
+	service, _, _ := strings.Cut(strings.TrimPrefix(procedure, "/cubel.v1."), "/")
+	perm := ProcedurePermissions[procedure]
+	if !changesServer[service] || perm.Action == ActionRead || perm.Action == ActionCommand {
+		return ""
+	}
+	return perm.ObjectIDField
 }

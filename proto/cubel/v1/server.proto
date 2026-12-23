@@ -37,6 +37,12 @@ service ServerService {
   rpc SendCommand(SendCommandRequest) returns (SendCommandResponse);
   // Upload server logs to mclo.gs
   rpc UploadToMCLogs(UploadToMCLogsRequest) returns (UploadToMCLogsResponse);
+  // Get the installed modpack and the versions it can change to
+  rpc GetServerModpack(GetServerModpackRequest) returns (GetServerModpackResponse);
+  // Start changing the modpack version in the background
+  rpc UpdateServerModpack(UpdateServerModpackRequest) returns (UpdateServerModpackResponse);
+  // Get the running or last background operation of a server
+  rpc GetServerOperation(GetServerOperationRequest) returns (GetServerOperationResponse);
 }
 
 // Server list options
@@ -226,4 +232,71 @@ message UploadToMCLogsRequest {
 // mclo.gs upload result
 message UploadToMCLogsResponse {
   string url = 1;
+}
+
+// Long task running on a server: backup, restore or modpack update
+message ServerOperation {
+  string id = 1;
+  string kind = 2; // backup, restore or modpack-update
+  string stage = 3; // Readable description of the current step
+  bool running = 4;
+  string error = 5; // Why it failed, empty while running or on success
+  string backup_name = 6; // Backup made by this operation, if any
+  google.protobuf.Timestamp started_at = 7;
+  google.protobuf.Timestamp finished_at = 8;
+}
+
+// Request the last operation of a server
+message GetServerOperationRequest {
+  string id = 1;
+}
+
+// Last operation, unset when there has been none since Cubel started
+message GetServerOperationResponse {
+  ServerOperation operation = 1;
+}
+
+// A version a modpack server can change to
+message ModpackVersionOption {
+  string id = 1;
+  string name = 2;
+  string version_number = 3;
+  string release_type = 4; // release, beta or alpha
+  repeated string game_versions = 5;
+  google.protobuf.Timestamp date = 6;
+}
+
+// Request the modpack of a server
+message GetServerModpackRequest {
+  string id = 1;
+}
+
+// Modpack of a server
+message GetServerModpackResponse {
+  bool has_modpack = 1;
+  bool can_update = 2; // Versions can be listed and changed from Cubel
+  string unavailable_reason = 3; // Why it cannot, when it has a modpack
+  string indexer = 4; // modrinth or fuego
+  string name = 5;
+  string website_url = 6;
+  string logo_url = 7;
+  string installed_version_id = 8; // Empty until the server has started once
+  string selected_version_id = 9; // Version in the settings, empty when following the latest
+  bool follows_latest = 10; // Updates itself on every start
+  string latest_version_id = 11; // Newest release for the current Minecraft version
+  bool update_available = 12;
+  repeated ModpackVersionOption versions = 13; // Newest first
+}
+
+// Change the modpack version of a server
+message UpdateServerModpackRequest {
+  string id = 1;
+  string version_id = 2;
+  bool follow_latest = 3; // Follow the newest release instead of a fixed version
+  bool skip_backup = 4; // Do not back up the server first
+}
+
+// Modpack change started
+message UpdateServerModpackResponse {
+  ServerOperation operation = 1;
 }

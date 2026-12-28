@@ -76,11 +76,11 @@ panel.example.com {
 }
 ```
 
-And in `cubel.env`: `CUBEL_SERVER_HOST=127.0.0.1` and `CUBEL_SERVER_TRUST_PROXY=true`. Cubel leaves HTTPS to the proxy when the request says that it came through one, with `X-Forwarded-For` or `X-Forwarded-Proto`.
+Then tell Cubel with `sudo bash install.sh --restart --behind-proxy`, which writes `CUBEL_SERVER_TRUST_PROXY=true` in `cubel.env` (`--no-proxy` takes it back). If the proxy is in this same machine, set `CUBEL_SERVER_HOST=127.0.0.1` there too, so that nobody reaches the panel without going through it. Cubel leaves HTTPS to the proxy when the request says that it came through one, with `X-Forwarded-For` or `X-Forwarded-Proto`.
 
 ### Without HTTPS
 
-`CUBEL_SERVER_HTTPS=false` turns it off. Do it only if something else already protects the connection, such as a VPN. From the same machine, `http://localhost:8080` always works, for scripts and tunnels.
+`sudo bash install.sh --restart --no-https` turns it off, and `--https` on again. It is `CUBEL_SERVER_HTTPS` in `cubel.env`. Do it only if something else already protects the connection, such as a VPN. From the same machine, `http://localhost:8080` always works, for scripts and tunnels.
 
 ## Minecraft servers
 

@@ -6,9 +6,14 @@
 #   ./install.sh --binary ./cubel      a program that you built
 #   ./install.sh --port 9000           another port for the web page (8080)
 #   ./install.sh --data /mnt/cubel     another folder for everything
+#   ./install.sh --behind-proxy        a reverse proxy, such as Caddy, is always in front
+#       --no-proxy                     ...or not any more
+#   ./install.sh --no-https            without encryption, only behind a VPN or alike
+#       --https                        ...or with it again
 #   ./install.sh --import /old/data    bring what Cubel 0.0.x had...
 #       --import-backups /old/backups  ...and its backups
-#   ./install.sh --restart             read /etc/cubel/cubel.env again
+#   ./install.sh --restart             read /etc/cubel/cubel.env again; also takes the
+#                                      options of the proxy and HTTPS
 #   ./install.sh --uninstall           remove the program, keeping the data
 #
 # Root is only needed to install. Cubel and its servers run as the user
@@ -27,18 +32,22 @@ if [ -t 2 ]; then blue=$'\033[1;36m' red=$'\033[1;31m' plain=$'\033[0m'; else bl
 say() { echo "$blue==>$plain $*"; }
 fail() { echo "${red}Error:$plain $*" >&2; exit 1; }
 
-version='' binary='' port='' data='' old='' old_backups='' action=install
+version='' binary='' port='' data='' proxy='' https='' old='' old_backups='' action=install
 while [ $# -gt 0 ]; do
   case "$1" in
     --version) version="${2:?--version needs one, such as v0.1.0}"; shift 2 ;;
     --binary) binary="${2:?--binary needs a file}"; shift 2 ;;
     --port) port="${2:?--port needs a number}"; shift 2 ;;
     --data) data="${2:?--data needs a folder}"; shift 2 ;;
+    --behind-proxy) proxy=true; shift ;;
+    --no-proxy) proxy=false; shift ;;
+    --https) https=true; shift ;;
+    --no-https) https=false; shift ;;
     --import) old="${2:?--import needs a folder}"; shift 2 ;;
     --import-backups) old_backups="${2:?--import-backups needs a folder}"; shift 2 ;;
     --restart) action=restart; shift ;;
     --uninstall) action=uninstall; shift ;;
-    -h | --help) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit ;;
+    -h | --help) sed -n '2,18s/^# \{0,1\}//p' "$0"; exit ;;
     *) fail "unknown option: $1 (see --help)" ;;
   esac
 done
@@ -82,6 +91,8 @@ if [ "$action" != install ]; then
   [ -f "$unit" ] || fail "Cubel is not installed"
 fi
 if [ "$action" = restart ]; then
+  [ -z "$proxy" ] || set_setting CUBEL_SERVER_TRUST_PROXY "$proxy"
+  [ -z "$https" ] || set_setting CUBEL_SERVER_HTTPS "$https"
   since=$(date +%s)
   as_user systemctl --user restart cubel.service
   healthy || { logs "$since" | tail -n 15; fail "it did not start"; }
@@ -215,6 +226,8 @@ if [ -n "$data" ] && [ -f "$(setting CUBEL_STORAGE_DATA_DIR)/panel.db" ] && [ "$
 fi
 [ -z "$port" ] || set_setting CUBEL_SERVER_PORT "$port"
 [ -z "$data" ] || set_setting CUBEL_STORAGE_DATA_DIR "$data"
+[ -z "$proxy" ] || set_setting CUBEL_SERVER_TRUST_PROXY "$proxy"
+[ -z "$https" ] || set_setting CUBEL_SERVER_HTTPS "$https"
 data=$(setting CUBEL_STORAGE_DATA_DIR)
 [ -n "$data" ] || fail "CUBEL_STORAGE_DATA_DIR is missing in $settings"
 if [ ! -d "$data" ]; then install -d -m 700 -o "$user" -g "$user" "$data"; fi

@@ -3,8 +3,12 @@
 
 use heck::{ToSnakeCase, ToUpperCamelCase};
 use prost::Message;
-use prost_reflect::{DescriptorPool, DynamicMessage, ExtensionDescriptor, MethodDescriptor, ReflectMessage, Value};
-use std::{env, error::Error, fmt::Write, fs, path::Path, process::Command};
+use prost_reflect::{
+    DescriptorPool, DynamicMessage, ExtensionDescriptor, FieldDescriptor, FileDescriptor, Kind, MethodDescriptor,
+    ReflectMessage, Value,
+};
+use serde_json::{Map, Value as Json, json};
+use std::{collections::HashMap, env, error::Error, fmt::Write, fs, path::Path, process::Command};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -40,6 +44,7 @@ fn main() -> Result<()> {
     let pool = DescriptorPool::decode(raw.as_slice())?;
     fs::write(Path::new(&out).join("rpc.rs"), methods(&pool)?)?;
     fs::write(Path::new(&out).join("meta.rs"), tables(&pool)?)?;
+    fs::write(Path::new(&out).join("openapi.json"), openapi(&pool)?.to_string())?;
     Ok(())
 }
 
@@ -230,4 +235,112 @@ fn tables(pool: &DescriptorPool) -> Result<String> {
     }
     writeln!(code, "];")?;
     Ok(code)
+}
+
+/// What the definitions say above each thing, by its place in the file.
+fn comments(file: &FileDescriptor) -> HashMap<Vec<i32>, String> {
+    let info = file.file_descriptor_proto().source_code_info.clone().unwrap_or_default();
+    let said = info.location.into_iter().map(|place| {
+        let text = [place.leading_comments, place.trailing_comments].into_iter().flatten().collect::<Vec<_>>();
+        (place.path, text.join(" ").split_whitespace().collect::<Vec<_>>().join(" "))
+    });
+    said.filter(|(_, text)| !text.is_empty()).collect()
+}
+
+/// How a field is written in JSON.
+fn schema(field: &FieldDescriptor) -> Json {
+    let one = |kind: Kind| match kind {
+        Kind::Bool => json!({ "type": "boolean" }),
+        Kind::Double | Kind::Float => json!({ "type": "number" }),
+        Kind::String => json!({ "type": "string" }),
+        Kind::Bytes => json!({ "type": "string", "format": "byte" }),
+        // Too big for the numbers of JavaScript.
+        Kind::Int64 | Kind::Sint64 | Kind::Sfixed64 | Kind::Uint64 | Kind::Fixed64 => {
+            json!({ "type": "string", "format": "int64" })
+        }
+        Kind::Int32 | Kind::Sint32 | Kind::Sfixed32 | Kind::Uint32 | Kind::Fixed32 => {
+            json!({ "type": "integer", "format": "int32" })
+        }
+        Kind::Message(message) => match message.full_name() {
+            "google.protobuf.Timestamp" => json!({ "type": "string", "format": "date-time" }),
+            name if name.starts_with("google.protobuf.") => json!({}),
+            name => json!({ "$ref": format!("#/components/schemas/{name}") }),
+        },
+        Kind::Enum(kind) => json!({ "$ref": format!("#/components/schemas/{}", kind.full_name()) }),
+    };
+    if let (true, Kind::Message(entry)) = (field.is_map(), field.kind()) {
+        return json!({ "type": "object", "additionalProperties": one(entry.map_entry_value_field().kind()) });
+    }
+    if field.is_list() { json!({ "type": "array", "items": one(field.kind()) }) } else { one(field.kind()) }
+}
+
+/// The same API, for tools and people that do not speak Protocol Buffers.
+fn openapi(pool: &DescriptorPool) -> Result<Json> {
+    let perm = extension(pool, "perm")?;
+    let mut said: HashMap<String, HashMap<Vec<i32>, String>> = HashMap::new();
+    for file in pool.files() {
+        said.insert(file.name().to_owned(), comments(&file));
+    }
+    let about = |file: FileDescriptor, path: &[i32]| said[file.name()].get(path).cloned().unwrap_or_default();
+
+    let (mut paths, mut schemas) = (Map::new(), Map::new());
+    for service in pool.services().filter(|service| service.parent_file().package_name() == API) {
+        for method in service.methods() {
+            let (rule, _) = rule(&method, &perm)?;
+            let body = |name: &str| {
+                let schema = json!({ "$ref": format!("#/components/schemas/{name}") });
+                json!({ "application/json": { "schema": schema } })
+            };
+            let mut operation = json!({
+                "tags": [service.name().trim_end_matches("Service")],
+                "operationId": format!("{}.{}", service.name(), method.name()),
+                "summary": method.name(),
+                "description": about(service.parent_file(), method.path()),
+                "requestBody": { "required": true, "content": body(method.input().full_name()) },
+                "responses": {
+                    "200": { "description": "Done", "content": body(method.output().full_name()) },
+                    "default": { "description": "It failed", "content": body("Error") },
+                },
+            });
+            if rule == "Rule::Public" {
+                operation["security"] = json!([]);
+            }
+            paths.insert(format!("/{}/{}", service.full_name(), method.name()), json!({ "post": operation }));
+        }
+    }
+    for message in pool.all_messages().filter(|one| one.package_name() == API && !one.is_map_entry()) {
+        let fields = message.fields().map(|field| {
+            let mut one = schema(&field);
+            let text = about(message.parent_file(), field.path());
+            if !text.is_empty() {
+                one["description"] = text.into();
+            }
+            (field.json_name().to_owned(), one)
+        });
+        let own = json!({ "type": "object", "description": about(message.parent_file(), message.path()),
+            "properties": fields.collect::<Map<_, _>>() });
+        schemas.insert(message.full_name().to_owned(), own);
+    }
+    for kind in pool.all_enums().filter(|one| one.package_name() == API) {
+        let values: Vec<_> = kind.values().map(|value| value.name().to_owned()).collect();
+        schemas.insert(kind.full_name().to_owned(), json!({ "type": "string", "enum": values }));
+    }
+    let text = json!({ "type": "string" });
+    schemas.insert("Error".into(), json!({ "type": "object", "properties": { "code": text, "message": text } }));
+    Ok(json!({
+        "openapi": "3.1.0",
+        "info": {
+            "title": "Cubel",
+            "version": env!("CARGO_PKG_VERSION"),
+            "description": "Everything that the web does. Send each request with POST and JSON, and a token made in \
+                            your profile in the header `Authorization: Bearer cb_...`.",
+        },
+        "servers": [{ "url": "/" }],
+        "security": [{ "token": [] }],
+        "components": {
+            "securitySchemes": { "token": { "type": "http", "scheme": "bearer" } },
+            "schemas": schemas,
+        },
+        "paths": paths,
+    }))
 }

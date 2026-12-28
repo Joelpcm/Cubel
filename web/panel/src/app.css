@@ -1,0 +1,242 @@
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+
+@import 'tailwindcss';
+
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+	--radius: 0.625rem;
+	--background: oklch(0.955 0.007 65);
+	--foreground: oklch(0.21 0.012 50);
+	--card: oklch(0.985 0.004 70);
+	--card-foreground: oklch(0.21 0.012 50);
+	--popover: oklch(0.99 0.003 70);
+	--popover-foreground: oklch(0.21 0.012 50);
+	--primary: oklch(0.55 0.165 38);
+	--primary-foreground: oklch(0.99 0.005 70);
+	--secondary: oklch(0.915 0.01 62);
+	--secondary-foreground: oklch(0.26 0.014 50);
+	--muted: oklch(0.925 0.009 62);
+	--muted-foreground: oklch(0.47 0.016 52);
+	--accent: oklch(0.905 0.018 58);
+	--accent-foreground: oklch(0.25 0.02 48);
+	--destructive: oklch(0.53 0.21 22);
+	--border: oklch(0.87 0.012 60);
+	--input: oklch(0.82 0.014 58);
+	--ring: oklch(0.62 0.15 42);
+	--chart-1: oklch(0.6 0.17 42);
+	--chart-2: oklch(0.6 0.12 185);
+	--chart-3: oklch(0.55 0.15 260);
+	--chart-4: oklch(0.55 0.17 150);
+	--chart-5: oklch(0.6 0.2 345);
+	/* Metric identity colors, validated for both surfaces */
+	--metric-tps: #2a78d6;
+	--metric-mspt: #1baf7a;
+	--metric-players: #eda100;
+	--metric-cpu: #008300;
+	--metric-memory: #4a3aa7;
+	--metric-heap: #a5388f;
+	/* Server state identity */
+	--status-ok: oklch(0.55 0.17 150);
+	--status-busy: oklch(0.55 0.13 240);
+	--status-warn: oklch(0.58 0.12 85);
+	--status-danger: oklch(0.53 0.21 22);
+	--status-sleep: oklch(0.53 0.15 290);
+	--status-idle: oklch(0.55 0.012 55);
+	--sidebar: oklch(0.935 0.009 62);
+	--sidebar-foreground: oklch(0.21 0.012 50);
+	--sidebar-primary: oklch(0.55 0.165 38);
+	--sidebar-primary-foreground: oklch(0.99 0.005 70);
+	--sidebar-accent: oklch(0.885 0.018 58);
+	--sidebar-accent-foreground: oklch(0.25 0.02 48);
+	--sidebar-border: oklch(0.865 0.012 60);
+	--sidebar-ring: oklch(0.62 0.15 42);
+	--terminal: oklch(0.9 0.008 62);
+	--terminal-foreground: oklch(0.26 0.012 50);
+}
+
+.dark {
+	--background: oklch(0.165 0.008 50);
+	--foreground: oklch(0.955 0.008 75);
+	--card: oklch(0.203 0.01 50);
+	--card-foreground: oklch(0.955 0.008 75);
+	--popover: oklch(0.22 0.011 50);
+	--popover-foreground: oklch(0.955 0.008 75);
+	--primary: oklch(0.74 0.15 52);
+	--primary-foreground: oklch(0.2 0.03 45);
+	--secondary: oklch(0.265 0.013 50);
+	--secondary-foreground: oklch(0.955 0.008 75);
+	--muted: oklch(0.255 0.012 50);
+	--muted-foreground: oklch(0.72 0.016 62);
+	--accent: oklch(0.285 0.018 48);
+	--accent-foreground: oklch(0.955 0.008 75);
+	--destructive: oklch(0.62 0.21 22);
+	--border: oklch(1 0.02 60 / 10%);
+	--input: oklch(1 0.02 60 / 15%);
+	--ring: oklch(0.66 0.14 50);
+	--chart-1: oklch(0.74 0.15 52);
+	--chart-2: oklch(0.7 0.13 185);
+	--chart-3: oklch(0.7 0.13 260);
+	--chart-4: oklch(0.72 0.18 150);
+	--chart-5: oklch(0.7 0.19 345);
+	--metric-tps: #3987e5;
+	--metric-mspt: #199e70;
+	--metric-players: #c98500;
+	--metric-cpu: #008300;
+	--metric-memory: #9085e9;
+	--metric-heap: #d97fc5;
+	--status-ok: oklch(0.74 0.17 155);
+	--status-busy: oklch(0.74 0.12 235);
+	--status-warn: oklch(0.85 0.15 95);
+	--status-danger: oklch(0.66 0.2 22);
+	--status-sleep: oklch(0.72 0.12 290);
+	--status-idle: oklch(0.62 0.012 55);
+	--sidebar: oklch(0.145 0.007 50);
+	--sidebar-foreground: oklch(0.92 0.008 70);
+	--sidebar-primary: oklch(0.74 0.15 52);
+	--sidebar-primary-foreground: oklch(0.2 0.03 45);
+	--sidebar-accent: oklch(0.24 0.015 50);
+	--sidebar-accent-foreground: oklch(0.955 0.008 75);
+	--sidebar-border: oklch(1 0.02 60 / 8%);
+	--sidebar-ring: oklch(0.66 0.14 50);
+	--terminal: oklch(0.135 0.006 50);
+	--terminal-foreground: oklch(0.88 0.008 70);
+}
+
+@theme inline {
+	--font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
+		'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+	--font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+		'Liberation Mono', 'Courier New', monospace;
+	--radius-sm: calc(var(--radius) - 4px);
+	--radius-md: calc(var(--radius) - 2px);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) + 4px);
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+	--color-chart-1: var(--chart-1);
+	--color-chart-2: var(--chart-2);
+	--color-chart-3: var(--chart-3);
+	--color-chart-4: var(--chart-4);
+	--color-chart-5: var(--chart-5);
+	--color-status-ok: var(--status-ok);
+	--color-status-busy: var(--status-busy);
+	--color-status-warn: var(--status-warn);
+	--color-status-danger: var(--status-danger);
+	--color-status-sleep: var(--status-sleep);
+	--color-status-idle: var(--status-idle);
+	--color-terminal: var(--terminal);
+	--color-terminal-foreground: var(--terminal-foreground);
+	--color-sidebar: var(--sidebar);
+	--color-sidebar-foreground: var(--sidebar-foreground);
+	--color-sidebar-primary: var(--sidebar-primary);
+	--color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+	--color-sidebar-accent: var(--sidebar-accent);
+	--color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+	--color-sidebar-border: var(--sidebar-border);
+	--color-sidebar-ring: var(--sidebar-ring);
+}
+
+@layer base {
+	* {
+		@apply border-border outline-ring/50;
+	}
+	html,
+	body {
+		@apply bg-background text-foreground;
+		background-color: var(--background);
+		-webkit-tap-highlight-color: transparent;
+	}
+	/* Subtle themed scrollbars everywhere */
+	* {
+		scrollbar-width: thin;
+		scrollbar-color: color-mix(in oklch, var(--muted-foreground) 30%, transparent) transparent;
+	}
+}
+
+@layer components {
+	/* Sanctioned micro label for stat tiles and data panels only */
+	.stat-label {
+		@apply text-[11px] font-semibold tracking-wider text-muted-foreground uppercase;
+	}
+	/* Numeric alignment for data values */
+	.tabular {
+		font-variant-numeric: tabular-nums;
+	}
+	/* Pixel-perfect Minecraft server icons */
+	.pixelated {
+		image-rendering: pixelated;
+	}
+}
+
+html:not(.dark) :is([data-slot='card'], .bg-card):not([class*='shadow-l'], [class*='shadow-m']) {
+	box-shadow:
+		inset 0 1px 0 oklch(1 0 0 / 45%),
+		inset 0 -1px 0 oklch(0.25 0.012 55 / 10%),
+		0 1px 2px oklch(0.25 0.012 55 / 12%),
+		0 3px 10px oklch(0.25 0.012 55 / 8%);
+}
+
+html:not(.dark) [data-slot='button']:is(.bg-secondary, .bg-background) {
+	--tw-shadow: inset 0 1px 0 oklch(1 0 0 / 50%), inset 0 -1px 0 oklch(0.25 0.012 55 / 12%),
+		0 1px 2px oklch(0.25 0.012 55 / 14%);
+}
+
+html:not(.dark) :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger']) {
+	--tw-shadow: inset 0 1px 2px oklch(0.25 0.012 55 / 12%);
+}
+
+/* Topology canvas maps xyflow onto app tokens */
+.topology-flow {
+	--xy-background-color: transparent;
+	--xy-edge-stroke-default: color-mix(in oklch, var(--muted-foreground) 45%, transparent);
+	--xy-edge-stroke-width-default: 1.5;
+}
+
+.topology-flow .svelte-flow__handle {
+	opacity: 0;
+	pointer-events: none;
+}
+
+.topology-flow .svelte-flow__node {
+	cursor: pointer;
+}
+
+.topology-flow .topo-edge-ok .svelte-flow__edge-path {
+	stroke: var(--status-ok);
+}
+
+.topology-flow .topo-edge-busy .svelte-flow__edge-path {
+	stroke: var(--status-busy);
+}
+
+.topology-flow .topo-edge-sleep .svelte-flow__edge-path {
+	stroke: var(--status-sleep);
+}
+
+.topology-flow .topo-edge-idle .svelte-flow__edge-path {
+	stroke: color-mix(in oklch, var(--status-idle) 60%, transparent);
+}
+
+.topology-flow .topo-edge-dim .svelte-flow__edge-path {
+	opacity: 0.2;
+}

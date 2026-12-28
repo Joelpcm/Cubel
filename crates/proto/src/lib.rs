@@ -12,6 +12,9 @@ pub mod v1 {
 
 pub use pbjson_types::Timestamp;
 
+/// The API as OpenAPI describes it.
+pub const OPENAPI: &str = include_str!(concat!(env!("OUT_DIR"), "/openapi.json"));
+
 pub mod options {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/cubel.options.v1.rs"));

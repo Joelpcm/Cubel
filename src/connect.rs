@@ -220,8 +220,7 @@ impl<S: Send + Sync + 'static> Service<S> {
     }
 }
 
-/// Join the services into the API. Calls to anything else say so.
+/// Join the services into the API. Anything else is a page of the web.
 pub fn api(services: impl IntoIterator<Item = Router>) -> Router {
-    let missing = async || Error::new(Code::Unimplemented, "this panel does not have that method");
-    services.into_iter().fold(Router::new(), Router::merge).fallback(missing)
+    services.into_iter().fold(Router::new(), Router::merge).fallback(crate::web::page)
 }

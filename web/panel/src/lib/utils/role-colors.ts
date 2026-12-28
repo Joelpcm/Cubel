@@ -1,0 +1,12 @@
+type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
+
+const BADGE_VARIANTS: BadgeVariant[] = ['default', 'secondary', 'destructive', 'outline'];
+
+// Picks a deterministic badge variant from a role name
+export function getRoleBadgeVariant(roleName: string): BadgeVariant {
+	let hash = 0;
+	for (let i = 0; i < roleName.length; i++) {
+		hash = ((hash << 5) - hash + roleName.charCodeAt(i)) | 0;
+	}
+	return BADGE_VARIANTS[Math.abs(hash) % BADGE_VARIANTS.length];
+}

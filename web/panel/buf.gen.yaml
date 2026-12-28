@@ -1,0 +1,8 @@
+version: v2
+plugins:
+  - local: node_modules/.bin/protoc-gen-es
+    out: src/lib/proto
+    opt:
+      - target=ts
+      - import_extension=none
+    include_imports: true

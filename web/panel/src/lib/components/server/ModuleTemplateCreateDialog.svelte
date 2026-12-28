@@ -1,0 +1,692 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { Button } from '$lib/components/ui/button';
+	import { Input } from '$lib/components/ui/input';
+	import { Label } from '$lib/components/ui/label';
+	import { Switch } from '$lib/components/ui/switch';
+	import { Textarea } from '$lib/components/ui/textarea';
+	import { Dialog, DialogContent } from '$lib/components/ui/dialog';
+	import { Checkbox } from '$lib/components/ui/checkbox';
+	import AliasHelper from '$lib/components/ui/AliasHelper.svelte';
+	import {
+		CollectionSection,
+		EnumSelect,
+		EventHookRowsEditor,
+		InitCommandFields,
+		KeyValueRowsEditor,
+		LabeledInput,
+		NetworkPortRowsEditor,
+		SectionedDialogLayout,
+		VolumeMountRowsEditor
+	} from '$lib/components/app';
+	import { rpcClient, rpcErrorMessage } from '$lib/api/rpc-client';
+	import { notify } from '$lib/stores/activity.svelte';
+	import {
+		ModuleConfigFieldSchema,
+		ModuleConfigFieldType,
+		ModuleConfigFieldTypeSchema,
+		ModuleConfigOptionSchema,
+		ModuleEventHookSchema,
+		ModuleTemplateSchema,
+		NetworkPortSchema,
+		VolumeMountSchema,
+		type ModuleConfigField,
+		type ModuleEventHook,
+		type NetworkPort,
+		type ModuleTemplate,
+		type VolumeMount
+	} from '$lib/proto/cubel/v1/storage_pb';
+	import { create, clone } from '@bufbuild/protobuf';
+	import {
+		dropEmptyPorts,
+		kvToMap,
+		mapToKv,
+		newHook,
+		newPort,
+		trimVolumes
+	} from '$lib/module-form';
+	import type { KvRow } from '$lib/module-form';
+	import { volumeSourceRoots } from '$lib/components/files/picker-roots';
+	import {
+		Loader2,
+		Plus,
+		SlidersHorizontal,
+		Trash2,
+		FileText,
+		Container,
+		Network,
+		Variable,
+		HardDrive,
+		Wrench
+	} from '@lucide/svelte';
+
+	interface Props {
+		open: boolean;
+		mode?: 'create' | 'edit';
+		template?: ModuleTemplate;
+		onSuccess: () => void;
+	}
+
+	type ConfigSection =
+		| 'basic'
+		| 'docker'
+		| 'fields'
+		| 'ports'
+		| 'environment'
+		| 'volumes'
+		| 'advanced';
+
+	let { open = $bindable(), mode = 'create', template, onSuccess }: Props = $props();
+
+	let submitting = $state(false);
+	let activeSection = $state<ConfigSection>('basic');
+
+	let name = $state('');
+	let description = $state('');
+	let dockerImage = $state('');
+	let requiresServer = $state(true);
+	let icon = $state('');
+	let category = $state('');
+	let documentation = $state('');
+	let defaultInitCommand = $state('');
+	let defaultInitCommandDelay = $state(0);
+	let defaultRestartAfterInit = $state(false);
+	let envVars = $state<KvRow[]>([]);
+	let volumes = $state<VolumeMount[]>([]);
+	let ports = $state<NetworkPort[]>([]);
+	let defaultHooks = $state<ModuleEventHook[]>([]);
+	let configFields = $state<ModuleConfigField[]>([]);
+
+	const navItems: {
+		id: ConfigSection;
+		label: string;
+		title: string;
+		desc: string;
+		icon: typeof FileText;
+	}[] = [
+		{
+			id: 'basic',
+			label: 'Basic info',
+			title: 'Basic information',
+			desc: 'Template name, description, and appearance',
+			icon: FileText
+		},
+		{
+			id: 'docker',
+			label: 'Image',
+			title: 'Container image',
+			desc: 'The program that runs, and whether it is for a server',
+			icon: Container
+		},
+		{
+			id: 'fields',
+			label: 'Config fields',
+			title: 'Config fields',
+			desc: 'Typed inputs shown when creating instances',
+			icon: SlidersHorizontal
+		},
+		{
+			id: 'ports',
+			label: 'Ports',
+			title: 'Port configuration',
+			desc: 'Default port mappings for the container',
+			icon: Network
+		},
+		{
+			id: 'environment',
+			label: 'Environment',
+			title: 'Environment variables',
+			desc: 'Default environment variables for new instances',
+			icon: Variable
+		},
+		{
+			id: 'volumes',
+			label: 'Folders',
+			title: 'Folders',
+			desc: 'Folders of this machine that the container can use',
+			icon: HardDrive
+		},
+		{
+			id: 'advanced',
+			label: 'Advanced',
+			title: 'Advanced settings',
+			desc: 'Hooks, init command and notes',
+			icon: Wrench
+		}
+	];
+
+	let activeItem = $derived(navItems.find((item) => item.id === activeSection) ?? navItems[0]);
+
+	const addEnvVar = () => (envVars = [...envVars, { key: '', value: '' }]);
+	const addVolume = () => (volumes = [...volumes, create(VolumeMountSchema, {})]);
+	const addPort = () => (ports = [...ports, newPort()]);
+	const addDefaultHook = () => (defaultHooks = [...defaultHooks, newHook()]);
+
+	function addConfigField() {
+		configFields = [
+			...configFields,
+			create(ModuleConfigFieldSchema, { type: ModuleConfigFieldType.STRING })
+		];
+	}
+
+	function removeConfigField(index: number) {
+		configFields = configFields.filter((_, i) => i !== index);
+	}
+
+	function addFieldOption(field: ModuleConfigField) {
+		field.options = [...field.options, create(ModuleConfigOptionSchema, {})];
+	}
+
+	function removeFieldOption(field: ModuleConfigField, index: number) {
+		field.options = field.options.filter((_, i) => i !== index);
+	}
+
+	const FIELD_TYPE_OPTIONS: ModuleConfigFieldType[] = [
+		ModuleConfigFieldType.STRING,
+		ModuleConfigFieldType.PASSWORD,
+		ModuleConfigFieldType.INT,
+		ModuleConfigFieldType.BOOL,
+		ModuleConfigFieldType.SELECT,
+		ModuleConfigFieldType.MULTILINE
+	];
+
+	// Allow regex validation only on text field types
+	function fieldSupportsRegex(type: ModuleConfigFieldType): boolean {
+		return (
+			type === ModuleConfigFieldType.STRING ||
+			type === ModuleConfigFieldType.PASSWORD ||
+			type === ModuleConfigFieldType.MULTILINE
+		);
+	}
+
+	// Snapshot template on open so reloads preserve edits
+	$effect(() => {
+		if (open) {
+			untrack(() => {
+				if (mode === 'edit' && template) {
+					loadTemplateData(template);
+				} else if (mode === 'create') {
+					resetForm();
+				}
+			});
+		} else {
+			resetForm();
+		}
+	});
+
+	function loadTemplateData(t: ModuleTemplate) {
+		name = t.name;
+		description = t.description;
+		dockerImage = t.dockerImage;
+		requiresServer = t.requiresServer;
+		icon = t.icon;
+		category = t.category;
+		documentation = t.documentation;
+		defaultInitCommand = t.defaultInitCommand;
+		defaultInitCommandDelay = t.defaultInitCommandDelay;
+		defaultRestartAfterInit = t.defaultRestartAfterInit;
+
+		envVars = mapToKv(t.defaultEnv);
+		volumes = t.defaultVolumes.map((v) => clone(VolumeMountSchema, v));
+		ports = t.ports.map((p) => clone(NetworkPortSchema, p));
+		configFields = t.configFields.map((f) => clone(ModuleConfigFieldSchema, f));
+		defaultHooks = t.defaultHooks.map((h) => clone(ModuleEventHookSchema, h));
+		activeSection = 'basic';
+	}
+
+	// Seed form with default create-mode template values
+	function resetForm() {
+		loadTemplateData(create(ModuleTemplateSchema, { requiresServer: true }));
+	}
+
+	async function handleSubmit() {
+		if (!name.trim() || !dockerImage.trim()) return;
+
+		submitting = true;
+		try {
+			const validPorts = dropEmptyPorts(ports);
+			const validFields = configFields.filter((f) => f.env.trim());
+			const droppedFields = configFields.length - validFields.length;
+			if (droppedFields > 0) {
+				notify.warning(
+					`Ignored ${droppedFields} config field${droppedFields === 1 ? '' : 's'} without an env name`
+				);
+			}
+			for (const f of validFields) {
+				f.env = f.env.trim();
+				f.options = f.options.filter((o) => o.value.trim());
+			}
+			const payload = {
+				name: name.trim(),
+				description: description.trim(),
+				dockerImage: dockerImage.trim(),
+				configFields: validFields,
+				defaultEnv: kvToMap(envVars),
+				defaultVolumes: trimVolumes(volumes),
+				requiresServer,
+				icon: icon.trim(),
+				category: category.trim(),
+				documentation: documentation.trim(),
+				ports: validPorts,
+				defaultHooks,
+				defaultInitCommand,
+				defaultInitCommandDelay,
+				defaultRestartAfterInit
+			};
+
+			if (mode === 'edit' && template) {
+				await rpcClient.module.updateModuleTemplate({ id: template.id, ...payload });
+				notify.success(`Template "${name}" updated`);
+			} else {
+				await rpcClient.module.createModuleTemplate(payload);
+				notify.success(`Template "${name}" created`);
+			}
+
+			open = false;
+			onSuccess();
+		} catch (error) {
+			notify.error(`Failed to ${mode} template: ${rpcErrorMessage(error, 'Unknown error')}`);
+		} finally {
+			submitting = false;
+		}
+	}
+</script>
+
+<Dialog bind:open>
+	<DialogContent
+		class="flex h-[92dvh]! w-[calc(100vw-1rem)]! max-w-4xl! flex-col gap-0! overflow-hidden p-0! sm:h-[85vh]! sm:w-[95vw]!"
+		showCloseButton={false}
+	>
+		<SectionedDialogLayout
+			bind:activeSection
+			{navItems}
+			title={activeItem.title}
+			description={activeItem.desc}
+			onclose={() => (open = false)}
+		>
+			{#snippet sidebarHeader()}
+				<div class="border-b px-5 py-4">
+					<p class="stat-label">Custom template</p>
+					<h3 class="mt-1 truncate text-sm font-semibold">
+						{name || (mode === 'create' ? 'New template' : 'Edit template')}
+					</h3>
+				</div>
+			{/snippet}
+
+			{#snippet sidebarFooter()}
+				<div class="border-t p-3">
+					<div class="rounded-lg border bg-card p-3">
+						<p class="text-sm font-medium">Template aliases</p>
+						<p class="mt-1 mb-3 text-xs text-muted-foreground">
+							Words that Cubel replaces by their value when it starts.
+						</p>
+						<AliasHelper showLabel />
+					</div>
+				</div>
+			{/snippet}
+
+			{#if activeSection === 'basic'}
+				<div class="space-y-4 sm:space-y-6">
+					<LabeledInput
+						id="tpl-name"
+						label="Template name *"
+						bind:value={name}
+						placeholder="My Custom Module"
+						hint="A descriptive name for this module template"
+					/>
+
+					<div class="space-y-2">
+						<Label for="tpl-description">Description</Label>
+						<Textarea
+							id="tpl-description"
+							bind:value={description}
+							placeholder="What does this module do? Describe its purpose and features."
+							rows={4}
+						/>
+					</div>
+
+					<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+						<LabeledInput
+							id="tpl-category"
+							label="Category"
+							bind:value={category}
+							placeholder="monitoring, maps, voice..."
+							hint="Group similar templates"
+						/>
+						<div class="space-y-2">
+							<Label for="tpl-icon">Icon</Label>
+							<Input id="tpl-icon" bind:value={icon} placeholder="chart-bar, map, microphone..." />
+							<p class="text-xs text-muted-foreground">
+								Lucide icon name from <a
+									href="https://lucide.dev"
+									target="_blank"
+									rel="noopener noreferrer"
+									class="underline underline-offset-2 hover:text-foreground">lucide.dev</a
+								>
+							</p>
+						</div>
+					</div>
+				</div>
+			{:else if activeSection === 'docker'}
+				<div class="space-y-4 sm:space-y-6">
+					<LabeledInput
+						id="tpl-image"
+						label="Container image *"
+						bind:value={dockerImage}
+						placeholder="nginx:latest, redis:alpine, myregistry/myimage:v1"
+						class="font-mono"
+						hint="Downloaded from Docker Hub unless it begins with another place, such as ghcr.io"
+					/>
+
+					<div class="space-y-3">
+						<span class="stat-label">Behavior flags</span>
+						<label
+							class="flex cursor-pointer items-center justify-between gap-3 rounded-lg border bg-card p-3 transition-colors hover:bg-accent/50 sm:gap-4 sm:p-4"
+						>
+							<div class="space-y-0.5">
+								<span class="text-sm font-medium">Requires server</span>
+								<p class="text-xs text-muted-foreground">
+									This module must be attached to a game server
+								</p>
+							</div>
+							<Switch bind:checked={requiresServer} />
+						</label>
+					</div>
+				</div>
+			{:else if activeSection === 'fields'}
+				<CollectionSection
+					count={configFields.length}
+					countLabel="field"
+					countSuffix="defined"
+					description="Fields render as a form and validate instance config"
+					addLabel="Add field"
+					onAdd={addConfigField}
+					emptyIcon={SlidersHorizontal}
+					emptyTitle="No config fields defined"
+					emptyDescription="Add typed inputs so instances get a real form"
+				>
+					<div class="space-y-3">
+						{#each configFields as field, i (i)}
+							<div class="space-y-4 rounded-lg border bg-card p-3 sm:p-4">
+								<div class="flex items-center justify-between">
+									<span class="stat-label">Field {i + 1}</span>
+									<Button
+										variant="ghost"
+										size="icon"
+										onclick={() => removeConfigField(i)}
+										class="size-7 text-muted-foreground hover:text-destructive"
+									>
+										<Trash2 class="size-4" />
+									</Button>
+								</div>
+
+								<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+									<div class="space-y-2">
+										<Label>Env variable *</Label>
+										<Input bind:value={field.env} placeholder="SECRET_KEY" class="font-mono" />
+									</div>
+									<div class="space-y-2">
+										<Label>Label</Label>
+										<Input bind:value={field.label} placeholder="Agent secret key" />
+									</div>
+									<div class="space-y-2">
+										<Label>Type</Label>
+										<EnumSelect
+											schema={ModuleConfigFieldTypeSchema}
+											options={FIELD_TYPE_OPTIONS}
+											bind:value={field.type}
+										/>
+									</div>
+								</div>
+
+								<div class="space-y-2">
+									<Label>Description</Label>
+									<Input
+										bind:value={field.description}
+										placeholder="Help text shown under the input"
+									/>
+								</div>
+
+								<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+									<div class="space-y-2">
+										<Label>Default value</Label>
+										<Input
+											bind:value={field.defaultValue}
+											placeholder="value or {'{{alias}}'}"
+											class="font-mono"
+										/>
+									</div>
+									<div class="space-y-2">
+										<Label>Placeholder</Label>
+										<Input bind:value={field.placeholder} placeholder="Input hint" />
+									</div>
+									<div class="space-y-2">
+										<Label>Group</Label>
+										<Input bind:value={field.group} placeholder="Optional section heading" />
+									</div>
+								</div>
+
+								<div class="flex flex-wrap items-end gap-x-4 gap-y-3">
+									<label class="flex cursor-pointer items-center gap-2 pb-2">
+										<Checkbox bind:checked={field.required} />
+										<span class="text-sm">Required</span>
+									</label>
+									{#if field.required}
+										<div class="w-full space-y-2 sm:w-auto">
+											<Label>Required unless</Label>
+											<Input
+												bind:value={field.requiredUnless}
+												placeholder="OTHER_ENV_KEY"
+												class="font-mono sm:w-48"
+											/>
+										</div>
+									{/if}
+								</div>
+
+								{#if field.type === ModuleConfigFieldType.INT}
+									<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+										<div class="space-y-2">
+											<Label>Minimum</Label>
+											<Input
+												type="number"
+												value={field.min ?? ''}
+												oninput={(e) => {
+													const v = e.currentTarget.value;
+													field.min = v === '' ? undefined : Number(v);
+												}}
+												placeholder="No minimum"
+											/>
+										</div>
+										<div class="space-y-2">
+											<Label>Maximum</Label>
+											<Input
+												type="number"
+												value={field.max ?? ''}
+												oninput={(e) => {
+													const v = e.currentTarget.value;
+													field.max = v === '' ? undefined : Number(v);
+												}}
+												placeholder="No maximum"
+											/>
+										</div>
+									</div>
+								{/if}
+
+								{#if fieldSupportsRegex(field.type)}
+									<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+										<div class="space-y-2">
+											<Label>Pattern (regular expression)</Label>
+											<Input bind:value={field.regex} placeholder="^[0-9]+$" class="font-mono" />
+										</div>
+										<div class="space-y-2">
+											<Label>Pattern message</Label>
+											<Input
+												bind:value={field.regexMessage}
+												placeholder="Shown when the pattern fails"
+											/>
+										</div>
+									</div>
+								{/if}
+
+								{#if field.type === ModuleConfigFieldType.SELECT}
+									<div class="space-y-2">
+										<div class="flex flex-wrap items-center justify-between gap-2">
+											<Label>Options</Label>
+											<Button variant="outline" size="sm" onclick={() => addFieldOption(field)}>
+												<Plus class="size-4" />
+												Add option
+											</Button>
+										</div>
+										{#if field.options.length > 0}
+											<div class="space-y-2">
+												{#each field.options as opt, oi (oi)}
+													<div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+														<Input
+															bind:value={opt.value}
+															placeholder="stored value"
+															class="font-mono sm:w-48"
+														/>
+														<Input
+															bind:value={opt.label}
+															placeholder="display label"
+															class="w-full flex-1"
+														/>
+														<Button
+															variant="ghost"
+															size="icon"
+															onclick={() => removeFieldOption(field, oi)}
+															class="size-7 shrink-0 self-end text-muted-foreground hover:text-destructive sm:self-auto"
+														>
+															<Trash2 class="size-4" />
+														</Button>
+													</div>
+												{/each}
+											</div>
+										{:else}
+											<p class="text-xs text-muted-foreground">
+												Select fields need at least one option
+											</p>
+										{/if}
+									</div>
+								{/if}
+							</div>
+						{/each}
+					</div>
+				</CollectionSection>
+			{:else if activeSection === 'ports'}
+				<CollectionSection
+					count={ports.length}
+					countLabel="port"
+					countSuffix="configured"
+					description="Host port 0 = auto-allocate when creating module instances"
+					addLabel="Add port"
+					onAdd={addPort}
+					emptyIcon={Network}
+					emptyTitle="No ports configured"
+					emptyDescription="Add ports to expose container services"
+				>
+					<NetworkPortRowsEditor bind:ports showRouting={false} />
+				</CollectionSection>
+			{:else if activeSection === 'environment'}
+				<CollectionSection
+					count={envVars.length}
+					countLabel="variable"
+					countSuffix="defined"
+					description="Use template aliases like {'{{server.data_path}}'} for dynamic values"
+					addLabel="Add variable"
+					onAdd={addEnvVar}
+					emptyIcon={Variable}
+					emptyTitle="No environment variables"
+					emptyDescription="Add default variables for container configuration"
+				>
+					<KeyValueRowsEditor
+						bind:rows={envVars}
+						keyPlaceholder="VARIABLE_NAME"
+						valuePlaceholder={'value or {{alias}}'}
+						entryLabel="variable"
+					/>
+				</CollectionSection>
+			{:else if activeSection === 'volumes'}
+				<CollectionSection
+					count={volumes.length}
+					countLabel="volume"
+					countSuffix="configured"
+					description="Use template aliases like {'{{module.data_path}}'} for dynamic paths"
+					addLabel="Add volume"
+					onAdd={addVolume}
+					emptyIcon={HardDrive}
+					emptyTitle="No volumes configured"
+					emptyDescription="Without one, what it writes is lost when it is updated"
+				>
+					<VolumeMountRowsEditor
+						bind:volumes
+						sourcePlaceholder={'/srv/maps or {{alias}}'}
+						sourceRoots={() => volumeSourceRoots({})}
+					/>
+				</CollectionSection>
+			{:else if activeSection === 'advanced'}
+				<div class="space-y-5 sm:space-y-8">
+					<CollectionSection
+						count={defaultHooks.length}
+						title="Default event hooks"
+						description="Pre-configured hooks for server lifecycle events"
+						addLabel="Add hook"
+						addOutline
+						onAdd={addDefaultHook}
+						emptyText="No default event hooks configured"
+					>
+						<EventHookRowsEditor bind:hooks={defaultHooks} />
+					</CollectionSection>
+
+					<div class="space-y-3">
+						<div>
+							<h3 class="text-sm font-medium">Default init command</h3>
+							<p class="mt-0.5 text-xs text-muted-foreground">
+								Command to exec inside the container after it starts
+							</p>
+						</div>
+
+						<InitCommandFields
+							bind:command={defaultInitCommand}
+							bind:delay={defaultInitCommandDelay}
+							bind:restartAfterInit={defaultRestartAfterInit}
+						/>
+					</div>
+
+					<div class="space-y-3">
+						<div>
+							<h3 class="text-sm font-medium">Documentation</h3>
+							<p class="mt-0.5 text-xs text-muted-foreground">
+								Usage instructions, configuration notes, or helpful information
+							</p>
+						</div>
+						<Textarea
+							bind:value={documentation}
+							placeholder="# Getting Started&#10;&#10;Describe how to configure and use this module..."
+							rows={6}
+							class="font-mono"
+						/>
+					</div>
+				</div>
+			{/if}
+
+			{#snippet footer()}
+				<Button variant="outline" onclick={() => (open = false)} class="flex-1 sm:flex-none">
+					Cancel
+				</Button>
+				<Button
+					onclick={handleSubmit}
+					disabled={!name.trim() || !dockerImage.trim() || submitting}
+					class="min-w-30 flex-1 sm:flex-none"
+				>
+					{#if submitting}
+						<Loader2 class="size-4 animate-spin" />
+						{mode === 'create' ? 'Creating...' : 'Saving...'}
+					{:else}
+						{mode === 'create' ? 'Create template' : 'Save changes'}
+					{/if}
+				</Button>
+			{/snippet}
+		</SectionedDialogLayout>
+	</DialogContent>
+</Dialog>

@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "web/cubel/static"
+PANEL = ROOT / "web/panel/static"
 DOCS = ROOT / "docs/cubel/public"
 
 S = 512
@@ -68,10 +69,33 @@ def export(src, size, dst):
     subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), str(src), "-o", str(dst)], check=True)
 
 
+def app_icon(big, size, share, back, dst):
+    """The cube centred on a plain square: phones cut the corners of these."""
+    inner = size * share
+    off = (size - inner) / 2
+    body = big.read_text().replace("<svg ", f'<svg x="{off}" y="{off}" ', 1)
+    body = body.replace(f'width="{S}" height="{S}"', f'width="{inner}" height="{inner}"', 1)
+    whole = f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}"><rect width="100%" height="100%" fill="{back}"/>{body}</svg>'
+    subprocess.run(["rsvg-convert", "-o", str(dst)], input=whole.encode(), check=True)
+
+
+def panel(big, small):
+    (PANEL / "favicon.svg").write_text(svg(True))
+    for size in (16, 32):
+        export(small, size, PANEL / f"favicon-{size}.png")
+    export(big, 64, PANEL / "favicon-64.png")
+    for size in (192, 512):
+        export(big, size, PANEL / f"icon-{size}.png")
+        app_icon(big, size, 0.62, "#171412", PANEL / f"icon-maskable-{size}.png")
+    app_icon(big, 256, 0.78, "#171412", PANEL / "apple-touch-icon.png")
+
+
 def main():
     big, small = ROOT / "assets/cubel.svg", ROOT / "assets/cubel-small.svg"
     big.write_text(svg(False))
     small.write_text(svg(True))
+    if PANEL.exists():
+        panel(big, small)
     if not STATIC.exists():
         return
     (STATIC / "icon.svg").write_text(svg(False))

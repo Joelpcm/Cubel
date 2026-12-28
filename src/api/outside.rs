@@ -29,7 +29,12 @@ struct Shared {
 
 pub fn router(accounts: &Arc<Accounts>, servers: &Arc<Servers>) -> Router {
     let shared = Shared { accounts: accounts.clone(), servers: servers.clone() };
-    Router::new().route("/metrics", get(metrics)).route("/api/v1/status/{id}", get(status)).with_state(shared)
+    let openapi = || async { ([(header::CONTENT_TYPE, "application/json")], crate::OPENAPI) };
+    Router::new()
+        .route("/metrics", get(metrics))
+        .route("/api/v1/status/{id}", get(status))
+        .route("/api/v1/openapi.json", get(openapi))
+        .with_state(shared)
 }
 
 fn text(value: &str) -> String {

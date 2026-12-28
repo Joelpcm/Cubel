@@ -44,6 +44,7 @@ pub mod support;
 pub mod tasks;
 pub mod transfers;
 pub mod versions;
+pub mod web;
 pub mod wire;
 
-pub use cubel_proto::{Timestamp, meta, rpc, v1 as proto};
+pub use cubel_proto::{OPENAPI, Timestamp, meta, rpc, v1 as proto};

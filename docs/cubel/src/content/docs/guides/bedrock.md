@@ -7,7 +7,7 @@ The **Geyser** module translates between Bedrock and Java, and **Floodgate** let
 
 ## Add it
 
-1. Open your server, go to **Modules** and add **Geyser**.
+1. Open your server, go to **Modules** and add **Bedrock (Geyser)**.
 2. Restart the Minecraft server once, so that it loads Floodgate. Geyser waits for it and starts by itself.
 3. Bedrock players connect to the address of your machine and port **19132**.
 
@@ -17,7 +17,7 @@ Bedrock names start with a dot (`.Steve`), so they never clash with a Java playe
 
 | Server | Minecraft version |
 |---|---|
-| Paper, Purpur, Pufferfish, Folia, Spigot | Any that Floodgate, ViaVersion and ViaBackwards support. Cubel installs the three |
+| Paper, Purpur, Folia | Any that Floodgate and ViaVersion support. Cubel installs both |
 | Fabric, Quilt, NeoForge | Only the version that Geyser plays. Cubel tells you if yours is different |
 | Forge, vanilla | Not supported |
 
@@ -27,7 +27,7 @@ Mods that add blocks or items do not work for Bedrock players in general.
 
 Forward the Bedrock port on your router for **both TCP and UDP**, to the same port number. Current Bedrock versions need both.
 
-If Cubel runs in its own Docker network instead of `network_mode: host`, it cannot know the address of your machine. Set `BEDROCK_ADVERTISE_ADDRESSES` in the environment of the module to the addresses that players use, for example `192.168.1.10:19132,play.example.com:19132`.
+If people cannot join, write in **Other addresses** of the module those that they use, for example `192.168.1.10,play.example.com`.
 
 ## Whitelist
 
@@ -43,6 +43,6 @@ Keep `plugins/floodgate/key.pem` secret. Whoever has it can join with any Bedroc
 
 ## A player cannot join
 
-1. Open `http://ADDRESS:19132/v1/join` in the browser of the phone or computer. If it shows some text with the name of the server, the network is fine.
-2. Try a public server, such as The Hive. If the player cannot join that one either, the problem is the account or the device, not your server. Sign out and in again in Minecraft, check in the [Xbox privacy settings](https://account.xbox.com/settings) that the account may join multiplayer games, or try another account.
-3. If public servers work and yours does not, read the logs of the Geyser module. Set `GEYSER_DEBUG` to `true` before creating the module to see every attempt.
+1. Try a public server, such as The Hive. If the player cannot join that one either, the problem is the account or the device, not your server. Sign out and in again in Minecraft, check in the [Xbox privacy settings](https://account.xbox.com/settings) that the account may join multiplayer games, or try another account.
+2. If public servers work and yours does not, read the logs of the module.
+3. In the module, change **Way to connect** to RakNet, which older versions of Bedrock use.

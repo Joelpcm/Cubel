@@ -13,8 +13,10 @@ Cubel finds out the Minecraft version, the mod loader and its version, the world
 - Mods, plugins and their settings
 - The settings in `server.properties`, except the port and the RCON password, which Cubel manages
 
-The program of the server itself is installed again by Cubel, with the same version. The original files are not changed, as Cubel works on the copy that you upload.
+The program of the server is installed again by Cubel, with the same version. If it used one that Cubel does not install, such as a hybrid, it goes on with its own jar.
 
 ## Moving between two Cubels
+
+To move from Cubel 0.0.x with everything, see [Updating from 0.0.x](/getting-started/from-0-0/). For only one server:
 
 Make a backup of the whole server in the **Backups** tab, download it and use it as an existing server in the other Cubel. It also keeps the modpack and its version.

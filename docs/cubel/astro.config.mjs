@@ -10,16 +10,16 @@ export default defineConfig({
 			customCss: ['./src/styles/custom.css'],
 			favicon: '/favicon.png',
 			social: [
-				{ icon: 'github', label: 'GitHub', href: 'https://github.com/Joelpcm/cubel' },
+				{ icon: 'github', label: 'GitHub', href: 'https://github.com/Joelpcm/Cubel' },
 			],
 			sidebar: [
 				{ label: 'Introduction', slug: 'introduction' },
 				{
 					label: 'Getting Started',
 					items: [
-						{ label: 'Docker Compose', slug: 'getting-started/docker-compose' },
-						{ label: 'Proxmox LXC', slug: 'getting-started/proxmox' },
-						{ label: 'Prebuilt Binaries', slug: 'getting-started/prebuilt-binaries' },
+						{ label: 'Installing', slug: 'getting-started/install' },
+						{ label: 'Proxmox', slug: 'getting-started/proxmox' },
+						{ label: 'Updating from 0.0.x', slug: 'getting-started/from-0-0' },
 						{ label: 'Building from Source', slug: 'getting-started/build-from-source' },
 					],
 				},
@@ -31,6 +31,7 @@ export default defineConfig({
 						{ label: 'Players', slug: 'guides/players' },
 						{ label: 'Moving a Server to Cubel', slug: 'guides/import' },
 						{ label: 'Server Backups', slug: 'guides/backups' },
+						{ label: 'One Address for All Servers', slug: 'guides/proxy' },
 						{ label: 'Bedrock Players', slug: 'guides/bedrock' },
 						{
 							label: 'OIDC',

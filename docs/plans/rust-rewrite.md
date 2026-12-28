@@ -1,8 +1,7 @@
 # Rewriting the backend in Rust
 
-Status: phases 1 to 10 done, on `feat/rust-backend`. The Go backend stays in the
-repository, and keeps being the one that is released, until the Rust one does
-everything it does.
+Status: all the phases are done, on `feat/rust-backend`. The Go backend was removed
+from the repository, and version 0.0.4 is the last one with it.
 
 ## Goals
 
@@ -198,6 +197,25 @@ Phase 12 is the first point where the Rust version can be released.
   status of a server is off until somebody turns it on, and has no list of servers.
 - There is no Steam bridge: it needs a Steam account in the panel, a closed program of
   Valve in the machine and another one in the computer of each player.
+- The web is the one of DiscoPanel v3 with our name, colours and tabs, and goes inside
+  the program already compressed. What only served its own services (index, support,
+  telemetry) was taken out.
+- Support bundles are only saved in the computer of who asks for them, without
+  passwords. The definition of the API is served as OpenAPI in JSON.
+- A backup is only restored with the server stopped, instead of stopping it.
+- What the old Cubel had comes with an order, `cubel import`, instead of by itself when
+  updating: the old one ran in Docker as root and its files belong to others. Modules,
+  invitations and settings of Docker are not brought, and it says so.
+- Old passwords are written again with argon2 the first time that each one signs in.
+- It is installed as a service of the user `cubel`, who cannot sign in. The program
+  belongs to root, so nobody who took over the panel could change it.
+- If a new version does not start, the installer goes back to the one before, with the
+  accounts and settings as they were.
+- Releases are only made by hand in GitHub, with the version of `Cargo.toml`. There are
+  no more Docker images, nor programs for Windows and macOS.
+- Advisories that do not apply to Cubel: `rsa` (RUSTSEC-2023-0071) is about using private
+  keys, and Cubel only checks signatures; those of SvelteKit are of its server, and the web
+  has none; the rest are of tools that only build it.
 
 ## Checked for real
 
@@ -211,6 +229,14 @@ passed on all of those loaders. Geyser with Floodgate, BlueMap and playit starte
 to a Paper 1.21.11, but nobody has joined from Bedrock, and playit only had a wrong
 key. The Doctor repaired Fabric 1.21.11, Quilt and NeoForge 1.21.1 and Forge 1.20.1.
 The bot has only talked with a fake Discord. CurseForge is only tested against a fake one, because a key is needed.
+
+A real Cubel 0.0.4, with its data made by the release, was brought with its two accounts,
+servers, tasks and backups: the old passwords, tokens, worlds and backups work. The
+installer was tried in Debian 13 inside of a container of Proxmox: new, bringing the old
+data, updating, updating to a broken program (it went back), and removing.
+
+Not tried: joining from Bedrock, OIDC with a real provider, CurseForge with a key, playit
+with a key, the bot in a real Discord, Fedora, Ubuntu, ARM64 and the jobs of GitHub.
 
 ## Pending
 

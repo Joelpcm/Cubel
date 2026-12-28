@@ -76,8 +76,8 @@ func (s *FileService) ListFiles(ctx context.Context, req *connect.Request[v1.Lis
 	}
 
 	// Clean and validate path
-	fullPath := filepath.Join(server.DataPath, path)
-	if !strings.HasPrefix(fullPath, server.DataPath) {
+	fullPath, err := files.Within(server.DataPath, path)
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
 	}
 
@@ -110,8 +110,8 @@ func (s *FileService) GetFile(ctx context.Context, req *connect.Request[v1.GetFi
 	}
 
 	// Clean and validate path
-	fullPath := filepath.Join(server.DataPath, msg.Path)
-	if !strings.HasPrefix(fullPath, server.DataPath) {
+	fullPath, err := files.Within(server.DataPath, msg.Path)
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
 	}
 
@@ -185,8 +185,8 @@ func (s *FileService) SaveUploadedFile(ctx context.Context, req *connect.Request
 	}
 
 	// Clean and validate path
-	fullPath := filepath.Join(server.DataPath, targetPath)
-	if !strings.HasPrefix(fullPath, server.DataPath) {
+	fullPath, err := files.Within(server.DataPath, targetPath)
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
 	}
 
@@ -197,7 +197,10 @@ func (s *FileService) SaveUploadedFile(ctx context.Context, req *connect.Request
 	}
 
 	// Move file from temp location to destination
-	destFilePath := filepath.Join(fullPath, targetFilename)
+	destFilePath, err := files.Within(server.DataPath, filepath.Join(targetPath, targetFilename))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
+	}
 	if err := os.Rename(tempPath, destFilePath); err != nil {
 		if err := files.CopyFile(tempPath, destFilePath); err != nil {
 			s.log.Error("Failed to move file: %v", err)
@@ -226,8 +229,8 @@ func (s *FileService) UpdateFile(ctx context.Context, req *connect.Request[v1.Up
 	}
 
 	// Clean and validate path
-	fullPath := filepath.Join(server.DataPath, msg.Path)
-	if !strings.HasPrefix(fullPath, server.DataPath) {
+	fullPath, err := files.Within(server.DataPath, msg.Path)
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
 	}
 
@@ -280,15 +283,18 @@ func (s *FileService) DeleteFile(ctx context.Context, req *connect.Request[v1.De
 	}
 
 	for _, p := range paths {
-		fullPath := filepath.Join(server.DataPath, p)
-		if !strings.HasPrefix(fullPath, server.DataPath) {
+		fullPath, err := files.EntryWithin(server.DataPath, p)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid path: %s", p))
 		}
-		if fullPath == server.DataPath {
+		if fullPath == filepath.Clean(server.DataPath) {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("cannot delete server root directory"))
 		}
 
-		info, err := os.Stat(fullPath)
+		info, err := os.Lstat(fullPath)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue // Skip already-deleted files in bulk
@@ -331,23 +337,23 @@ func (s *FileService) RenameFile(ctx context.Context, req *connect.Request[v1.Re
 	}
 
 	// Clean and validate old path
-	oldFullPath := filepath.Join(server.DataPath, msg.Path)
-	if !strings.HasPrefix(oldFullPath, server.DataPath) {
+	oldFullPath, err := files.EntryWithin(server.DataPath, msg.Path)
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
 	}
 
 	// Build new path
 	dir := filepath.Dir(msg.Path)
 	newPath := filepath.Join(dir, msg.NewName)
-	newFullPath := filepath.Join(server.DataPath, newPath)
 
 	// Validate new path
-	if !strings.HasPrefix(newFullPath, server.DataPath) {
+	newFullPath, err := files.EntryWithin(server.DataPath, newPath)
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid new path"))
 	}
 
 	// Check if source exists
-	if _, err := os.Stat(oldFullPath); err != nil {
+	if _, err := os.Lstat(oldFullPath); err != nil {
 		if os.IsNotExist(err) {
 			return nil, connect.NewError(connect.CodeNotFound, errors.New("file not found"))
 		}
@@ -355,7 +361,7 @@ func (s *FileService) RenameFile(ctx context.Context, req *connect.Request[v1.Re
 	}
 
 	// Check if destination already exists
-	if _, err := os.Stat(newFullPath); err == nil {
+	if _, err := os.Lstat(newFullPath); err == nil {
 		return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("a file or folder with that name already exists"))
 	}
 
@@ -382,8 +388,8 @@ func (s *FileService) ExtractArchive(ctx context.Context, req *connect.Request[v
 	}
 
 	// Clean and validate archive path
-	fullArchivePath := filepath.Join(server.DataPath, msg.Path)
-	if !strings.HasPrefix(fullArchivePath, server.DataPath) {
+	fullArchivePath, err := files.Within(server.DataPath, msg.Path)
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid archive path"))
 	}
 
@@ -402,7 +408,6 @@ func (s *FileService) ExtractArchive(ctx context.Context, req *connect.Request[v
 	}
 
 	// Determine extraction destination (same directory as archive, folder named after archive without extension)
-	archiveDir := filepath.Dir(fullArchivePath)
 	archiveName := filepath.Base(msg.Path)
 
 	// Remove extension(s) to create folder name
@@ -412,7 +417,10 @@ func (s *FileService) ExtractArchive(ctx context.Context, req *connect.Request[v
 		folderName = strings.TrimSuffix(folderName, ".tar")
 	}
 
-	destPath := filepath.Join(archiveDir, folderName)
+	destPath, err := files.Within(server.DataPath, filepath.Join(filepath.Dir(msg.Path), folderName))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid archive path"))
+	}
 
 	// Start async extraction
 	opID := uuid.New().String()
@@ -477,8 +485,8 @@ func (s *FileService) CreateFolder(ctx context.Context, req *connect.Request[v1.
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("server not found"))
 	}
 
-	fullPath := filepath.Join(server.DataPath, msg.Path)
-	if !strings.HasPrefix(fullPath, server.DataPath) {
+	fullPath, err := files.Within(server.DataPath, msg.Path)
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
 	}
 
@@ -501,14 +509,16 @@ func (s *FileService) MoveFile(ctx context.Context, req *connect.Request[v1.Move
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("server not found"))
 	}
 
-	srcFull := filepath.Join(server.DataPath, msg.SourcePath)
-	dstFull := filepath.Join(server.DataPath, msg.DestinationPath)
-
-	if !strings.HasPrefix(srcFull, server.DataPath) || !strings.HasPrefix(dstFull, server.DataPath) {
+	srcFull, err := files.EntryWithin(server.DataPath, msg.SourcePath)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
+	}
+	dstFull, err := files.Within(server.DataPath, msg.DestinationPath)
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
 	}
 
-	if _, err := os.Stat(srcFull); err != nil {
+	if _, err := os.Lstat(srcFull); err != nil {
 		if os.IsNotExist(err) {
 			return nil, connect.NewError(connect.CodeNotFound, errors.New("source not found"))
 		}
@@ -522,7 +532,7 @@ func (s *FileService) MoveFile(ctx context.Context, req *connect.Request[v1.Move
 
 	// Try rename first, fall back to copy+delete for cross-device moves
 	if err := os.Rename(srcFull, dstFull); err != nil {
-		srcInfo, statErr := os.Stat(srcFull)
+		srcInfo, statErr := os.Lstat(srcFull)
 		if statErr != nil {
 			return nil, connect.NewError(connect.CodeInternal, errors.New("failed to move file"))
 		}
@@ -554,10 +564,12 @@ func (s *FileService) CopyFile(ctx context.Context, req *connect.Request[v1.Copy
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("server not found"))
 	}
 
-	srcFull := filepath.Join(server.DataPath, msg.SourcePath)
-	dstFull := filepath.Join(server.DataPath, msg.DestinationPath)
-
-	if !strings.HasPrefix(srcFull, server.DataPath) || !strings.HasPrefix(dstFull, server.DataPath) {
+	srcFull, err := files.Within(server.DataPath, msg.SourcePath)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
+	}
+	dstFull, err := files.Within(server.DataPath, msg.DestinationPath)
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
 	}
 
@@ -610,8 +622,7 @@ func (s *FileService) CreateArchive(ctx context.Context, req *connect.Request[v1
 
 	// Validate all paths
 	for _, p := range msg.Paths {
-		fullPath := filepath.Join(server.DataPath, p)
-		if !strings.HasPrefix(fullPath, server.DataPath) {
+		if _, err := files.Within(server.DataPath, p); err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid path: %s", p))
 		}
 	}
@@ -629,8 +640,8 @@ func (s *FileService) CreateArchive(ctx context.Context, req *connect.Request[v1
 	if destDir == "" {
 		destDir = "."
 	}
-	destFull := filepath.Join(server.DataPath, destDir, archiveName)
-	if !strings.HasPrefix(destFull, server.DataPath) {
+	destFull, err := files.Within(server.DataPath, filepath.Join(destDir, archiveName))
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid destination path"))
 	}
 
@@ -663,8 +674,7 @@ func (s *FileService) DownloadArchive(ctx context.Context, req *connect.Request[
 	}
 
 	for _, p := range msg.Paths {
-		fullPath := filepath.Join(server.DataPath, p)
-		if !strings.HasPrefix(fullPath, server.DataPath) {
+		if _, err := files.Within(server.DataPath, p); err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid path: %s", p))
 		}
 	}
@@ -711,8 +721,8 @@ func (s *FileService) InitFileDownload(ctx context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("server not found"))
 	}
 
-	fullPath := filepath.Join(server.DataPath, msg.Path)
-	if !strings.HasPrefix(fullPath, server.DataPath) {
+	fullPath, err := files.Within(server.DataPath, msg.Path)
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid path"))
 	}
 
@@ -784,7 +794,7 @@ func (s *FileService) listDirectory(path, basePath string) ([]*v1.FileInfo, erro
 			IsDir:      entry.IsDir(),
 			Size:       info.Size(),
 			Modified:   info.ModTime().Unix(),
-			IsEditable: !entry.IsDir() && files.IsTextFile(fullPath),
+			IsEditable: entry.Type().IsRegular() && files.IsTextFile(fullPath),
 		}
 
 		lsFiles = append(lsFiles, fileInfo)
@@ -819,7 +829,7 @@ func (s *FileService) listDirectoryTree(path, basePath string, depth, maxDepth i
 			IsDir:      entry.IsDir(),
 			Size:       info.Size(),
 			Modified:   info.ModTime().Unix(),
-			IsEditable: !entry.IsDir() && files.IsTextFile(fullPath),
+			IsEditable: entry.Type().IsRegular() && files.IsTextFile(fullPath),
 		}
 
 		// If it's a directory and we haven't reached max depth, get children

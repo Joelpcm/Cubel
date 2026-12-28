@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/Joelpcm/cubel/pkg/configedit"
+	"github.com/Joelpcm/cubel/pkg/files"
 )
 
 const (
@@ -227,7 +228,10 @@ func Apply(dataPath string) (int, []Problem, error) {
 }
 
 func read(dataPath, file string) ([]byte, error) {
-	full := filepath.Join(dataPath, filepath.FromSlash(file))
+	full, err := files.Within(dataPath, filepath.FromSlash(file))
+	if err != nil {
+		return nil, err
+	}
 	info, err := os.Lstat(full)
 	if err != nil {
 		return nil, err

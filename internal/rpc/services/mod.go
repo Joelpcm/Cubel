@@ -265,6 +265,9 @@ func (s *ModService) ImportUploadedMod(ctx context.Context, req *connect.Request
 
 	// Move file from temp location to mods dir
 	modPath := filepath.Join(modsDir, originalFilename)
+	if info, err := os.Lstat(modPath); err == nil && !info.Mode().IsRegular() {
+		return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("there is something else with that name in the mods folder"))
+	}
 	if err := os.Rename(tempPath, modPath); err != nil {
 		if err := files.CopyFile(tempPath, modPath); err != nil {
 			s.log.Error("Failed to move mod file: %v", err)

@@ -186,9 +186,24 @@ func ExtractArchive(ctx context.Context, archivePath string, destPath string, co
 			return os.MkdirAll(targetPath, 0755)
 		}
 
+		// Links and devices could lead out of the destination
+		if !f.Mode().IsRegular() || f.LinkTarget != "" {
+			return nil
+		}
+
 		// Make parent(s)
 		if err := os.MkdirAll(filepath.Dir(targetPath), 0755); err != nil {
 			return fmt.Errorf("failed to create parent directory: %w", err)
+		}
+
+		// Never write through a link that was already there
+		if _, err := Within(destPath, filepath.Dir(f.NameInArchive)); err != nil {
+			return fmt.Errorf("illegal file path in archive: %s: %w", f.NameInArchive, err)
+		}
+		if info, err := os.Lstat(targetPath); err == nil && !info.Mode().IsRegular() {
+			if err := os.Remove(targetPath); err != nil {
+				return fmt.Errorf("failed to replace %s: %w", targetPath, err)
+			}
 		}
 
 		// Create file
@@ -212,7 +227,7 @@ func ExtractArchive(ctx context.Context, archivePath string, destPath string, co
 
 		// Set file perms
 		if f.Mode() != 0 {
-			os.Chmod(targetPath, f.Mode())
+			outFile.Chmod(f.Mode().Perm())
 		}
 
 		filesExtracted++
@@ -337,7 +352,10 @@ func writeZip(paths []string, basePath string, w io.Writer, opts ZipOptions) (co
 	}
 
 	for _, p := range paths {
-		fullPath := filepath.Join(basePath, p)
+		fullPath, err := Within(basePath, p)
+		if err != nil {
+			return count, fmt.Errorf("failed to add %s: %w", p, err)
+		}
 		info, err := os.Stat(fullPath)
 		if err != nil {
 			return count, fmt.Errorf("failed to stat %s: %w", p, err)
@@ -361,6 +379,12 @@ func writeZip(paths []string, basePath string, w io.Writer, opts ZipOptions) (co
 					// Add directory entry with trailing slash
 					_, err := zw.Create(rel + "/")
 					return err
+				}
+				// Leave out links that lead to other parts of the machine
+				if d.Type()&fs.ModeSymlink != 0 {
+					if _, err := Within(basePath, rel); err != nil {
+						return nil
+					}
 				}
 				f, err := openRegular(path)
 				if errors.Is(err, fs.ErrNotExist) {
@@ -470,6 +494,10 @@ func CopyDir(src, dst string) error {
 
 		if d.IsDir() {
 			return os.MkdirAll(target, 0755)
+		}
+		// Links could lead out of the folder, and pipes would block forever
+		if !d.Type().IsRegular() {
+			return nil
 		}
 		return CopyFile(path, target)
 	})

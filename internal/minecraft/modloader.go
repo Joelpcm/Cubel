@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	models "github.com/Joelpcm/cubel/internal/db"
+	"github.com/Joelpcm/cubel/pkg/files"
 	"github.com/Joelpcm/cubel/pkg/strmatch"
 )
 
@@ -350,6 +351,12 @@ func GetModsPath(serverDataPath string, loader models.ModLoader) string {
 	info := GetModLoaderInfo(loader)
 	if info.ModsDirectory == "" {
 		return ""
+	}
+	// A server can replace its folders with links to other parts of the machine
+	for _, dir := range []string{info.ModsDirectory, info.ModsDirectory + "_disabled"} {
+		if _, err := files.Within(serverDataPath, dir); err != nil {
+			return ""
+		}
 	}
 	return filepath.Join(serverDataPath, info.ModsDirectory)
 }

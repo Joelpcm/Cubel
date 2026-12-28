@@ -120,9 +120,9 @@
 	<div class="space-y-4">
 		<section class="flex items-start gap-3 rounded-xl border bg-card p-4">
 			{#if good}
-				<ShieldCheck class="text-status-ok size-5 shrink-0" />
+				<ShieldCheck class="size-5 shrink-0 text-status-ok" />
 			{:else}
-				<ShieldAlert class="text-status-warn size-5 shrink-0" />
+				<ShieldAlert class="size-5 shrink-0 text-status-warn" />
 			{/if}
 			<div class="min-w-0 text-sm">
 				<h3 class="font-semibold">

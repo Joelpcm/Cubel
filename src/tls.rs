@@ -58,6 +58,8 @@ const RENEW_DAYS: i64 = 60;
 const MOST_NAMES: usize = 32;
 const PATIENCE: Duration = Duration::from_secs(15);
 const MOST_AT_THE_DOOR: usize = 1024;
+/// What is answered without encryption too.
+const OPEN: &[&str] = &["/ca.crt"];
 
 /// Names that only mean something at home.
 const HOME: &[&str] = &["localhost", "local", "lan", "home", "home.arpa", "internal", "localdomain"];
@@ -90,6 +92,12 @@ fn at_home(address: IpAddr) -> bool {
         let start: IpAddr = start.parse().expect("written above");
         start.is_ipv4() == address.is_ipv4() && (bits(start) ^ bits(address)) >> (128 - u32::from(*size)) == 0
     })
+}
+
+/// The addresses and the name of a container only mean something inside, and
+/// change each time: the certificate would too, and browsers warn again.
+fn contained() -> bool {
+    ["/run/.containerenv", "/.dockerenv"].iter().any(|path| Path::new(path).exists())
 }
 
 /// The name as it goes in the certificate, if it can: the authority of the
@@ -178,7 +186,9 @@ impl Made {
     fn sign(&mut self) -> Result<()> {
         let mut names: Vec<String> = ["localhost", "127.0.0.1", "::1"].map(str::to_owned).into();
         let machine = rustix::system::uname().nodename().to_string_lossy().into_owned();
-        names.extend(ours(&format!("{}.local", machine.split('.').next().unwrap_or_default())));
+        if !contained() {
+            names.extend(ours(&format!("{}.local", machine.split('.').next().unwrap_or_default())));
+        }
         names.extend(self.names.iter().cloned());
         names.sort_unstable();
         names.dedup();
@@ -482,7 +492,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for Stream<S> {
 async fn greet(stream: TcpStream, tls: &Tls, acceptor: &TlsAcceptor) -> std::io::Result<Stream> {
     stream.set_nodelay(true)?;
     // Browsers do not say which address they went to, only names.
-    tls.learn(&stream.local_addr()?.ip().to_string());
+    if !contained() {
+        tls.learn(&stream.local_addr()?.ip().to_string());
+    }
     let mut first = [0];
     match stream.peek(&mut first).await? {
         0 => Err(std::io::ErrorKind::UnexpectedEof.into()),
@@ -570,7 +582,7 @@ pub fn redirect(host: &Authority, path: &str) -> Response {
 fn plain(request: &Request, host: &str) -> bool {
     // It does not leave the machine, or a tunnel protects it.
     let here = ["localhost", "127.0.0.1", "[::1]"].contains(&host);
-    here || (request.method() == Method::GET && request.uri().path() == "/ca.crt")
+    here || (request.method() == Method::GET && OPEN.contains(&request.uri().path()))
 }
 
 async fn guard(State(door): State<Arc<Door>>, mut request: Request, next: Next) -> Response {

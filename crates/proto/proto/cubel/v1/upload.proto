@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package cubel.v1;
+
+import "cubel/options/v1/options.proto";
+
+// Generic chunked file upload service
+service UploadService {
+  // Initialize a new upload session
+  rpc InitUpload(InitUploadRequest) returns (InitUploadResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_UPLOADS
+      action: ACTION_TYPE_CREATE
+    };
+  }
+
+  // Get upload session status (for resume)
+  rpc GetUploadStatus(GetUploadStatusRequest) returns (GetUploadStatusResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_UPLOADS
+      action: ACTION_TYPE_READ
+    };
+  }
+
+  // Upload a single chunk
+  rpc UploadChunk(UploadChunkRequest) returns (UploadChunkResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_UPLOADS
+      action: ACTION_TYPE_CREATE
+    };
+  }
+
+  // Cancel upload and cleanup
+  rpc CancelUpload(CancelUploadRequest) returns (CancelUploadResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_UPLOADS
+      action: ACTION_TYPE_DELETE
+    };
+  }
+}
+
+// Initialize upload session
+message InitUploadRequest {
+  string filename = 1;
+  int64 total_size = 2;
+  int32 chunk_size = 3;
+}
+
+// Session created response
+message InitUploadResponse {
+  string session_id = 1;
+  int32 total_chunks = 2;
+}
+
+// Session status lookup
+message GetUploadStatusRequest {
+  string session_id = 1;
+}
+
+// Upload progress and status
+message GetUploadStatusResponse {
+  reserved 8;
+  reserved "temp_path";
+  string session_id = 1;
+  int64 bytes_received = 2;
+  int64 total_bytes = 3;
+  int32 chunks_received = 4;
+  int32 total_chunks = 5;
+  repeated int32 missing_chunks = 6;
+  bool completed = 7;
+}
+
+// Single chunk upload
+message UploadChunkRequest {
+  string session_id = 1;
+  int32 chunk_index = 2;
+  bytes data = 3;
+}
+
+// Chunk upload result
+message UploadChunkResponse {
+  reserved 5;
+  reserved "temp_path";
+  string session_id = 1;
+  int64 bytes_received = 2;
+  int32 chunks_received = 3;
+  bool completed = 4;
+}
+
+// Cancel upload request
+message CancelUploadRequest {
+  string session_id = 1;
+}
+
+// Cancel confirmation
+message CancelUploadResponse {}

@@ -1,0 +1,248 @@
+syntax = "proto3";
+
+package cubel.v1;
+
+import "cubel/options/v1/options.proto";
+import "cubel/v1/storage.proto";
+import "google/protobuf/timestamp.proto";
+
+// Modpack indexing and management
+service ModpackService {
+  // Query indexed modpacks
+  rpc SearchModpacks(SearchModpacksRequest) returns (SearchModpacksResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_MODPACKS
+      action: ACTION_TYPE_READ
+    };
+  }
+  // Get modpack details
+  rpc GetModpack(GetModpackRequest) returns (GetModpackResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_MODPACKS
+      action: ACTION_TYPE_READ
+      object_id_field: "id"
+    };
+  }
+  // Get modpack by website URL
+  rpc GetModpackByURL(GetModpackByURLRequest) returns (GetModpackByURLResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_MODPACKS
+      action: ACTION_TYPE_READ
+    };
+  }
+  // Fetch modpacks from external sources
+  rpc SyncModpacks(SyncModpacksRequest) returns (SyncModpacksResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_MODPACKS
+      action: ACTION_TYPE_CREATE
+    };
+  }
+  // Import modpack from chunked upload session
+  rpc ImportUploadedModpack(ImportUploadedModpackRequest) returns (ImportUploadedModpackResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_MODPACKS
+      action: ACTION_TYPE_CREATE
+    };
+  }
+  // Remove indexed modpack
+  rpc DeleteModpack(DeleteModpackRequest) returns (DeleteModpackResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_MODPACKS
+      action: ACTION_TYPE_DELETE
+      object_id_field: "id"
+    };
+  }
+  // Mark modpack as favorite
+  rpc ToggleFavorite(ToggleFavoriteRequest) returns (ToggleFavoriteResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_MODPACKS
+      action: ACTION_TYPE_UPDATE
+      object_id_field: "id"
+    };
+  }
+  // Get favorited modpacks
+  rpc ListFavorites(ListFavoritesRequest) returns (ListFavoritesResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_MODPACKS
+      action: ACTION_TYPE_READ
+    };
+  }
+  // Check indexer availability
+  rpc GetIndexerStatus(GetIndexerStatusRequest) returns (GetIndexerStatusResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_MODPACKS
+      action: ACTION_TYPE_READ
+    };
+  }
+  // Get modpack configuration
+  rpc GetModpackConfig(GetModpackConfigRequest) returns (GetModpackConfigResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_MODPACKS
+      action: ACTION_TYPE_READ
+      object_id_field: "id"
+    };
+  }
+  // List available versions
+  rpc GetModpackVersions(GetModpackVersionsRequest) returns (GetModpackVersionsResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_MODPACKS
+      action: ACTION_TYPE_READ
+      object_id_field: "id"
+    };
+  }
+  // Sync version files from source
+  rpc SyncModpackFiles(SyncModpackFilesRequest) returns (SyncModpackFilesResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_MODPACKS
+      action: ACTION_TYPE_UPDATE
+      object_id_field: "id"
+    };
+  }
+}
+
+// Modpack search filters
+message SearchModpacksRequest {
+  string query = 1;
+  string game_version = 2;
+  string mod_loader = 3;
+  string indexer = 4;
+  int32 page = 5;
+  int32 page_size = 6;
+}
+
+// Paginated search results
+message SearchModpacksResponse {
+  repeated IndexedModpack modpacks = 1;
+  int32 total = 2;
+  int32 page = 3;
+  int32 page_size = 4;
+}
+
+// Modpack lookup
+message GetModpackRequest {
+  string id = 1;
+}
+
+// Single modpack details
+message GetModpackResponse {
+  IndexedModpack modpack = 1;
+}
+
+// URL lookup
+message GetModpackByURLRequest {
+  string url = 1;
+}
+
+// URL lookup response (modpack may be null if not found)
+message GetModpackByURLResponse {
+  IndexedModpack modpack = 1;
+}
+
+// External modpack sync parameters
+message SyncModpacksRequest {
+  string query = 1;
+  string game_version = 2;
+  string mod_loader = 3;
+  string indexer = 4; // "fuego" or "modrinth"
+}
+
+// Sync operation result
+message SyncModpacksResponse {
+  int32 synced_count = 1;
+  string message = 2;
+}
+
+// Import modpack from chunked upload session
+message ImportUploadedModpackRequest {
+  string upload_session_id = 1;
+  string name = 2;
+  string description = 3;
+}
+
+// Import result
+message ImportUploadedModpackResponse {
+  IndexedModpack modpack = 1;
+  string message = 2;
+}
+
+// Modpack to delete
+message DeleteModpackRequest {
+  string id = 1;
+}
+
+// Deletion confirmation
+message DeleteModpackResponse {
+  string message = 1;
+}
+
+// Favorite toggle target
+message ToggleFavoriteRequest {
+  string id = 1;
+}
+
+// Favorite status
+message ToggleFavoriteResponse {
+  bool is_favorited = 1;
+  string message = 2;
+}
+
+// Empty favorites request
+message ListFavoritesRequest {}
+
+// Favorited modpacks
+message ListFavoritesResponse {
+  repeated IndexedModpack modpacks = 1;
+}
+
+// Empty status request
+message GetIndexerStatusRequest {}
+
+// Indexer system status
+message GetIndexerStatusResponse {
+  map<string, bool> indexers_available = 1;
+  int32 total_modpacks = 2;
+  map<string, int32> modpacks_by_indexer = 3;
+}
+
+// Config lookup
+message GetModpackConfigRequest {
+  string id = 1;
+}
+
+// Modpack configuration
+message GetModpackConfigResponse {
+  map<string, string> config = 1;
+}
+
+// Modpack version info
+message Version {
+  string id = 1;
+  string display_name = 2;
+  ReleaseType release_type = 3;
+  google.protobuf.Timestamp file_date = 4;
+  int32 sort_index = 5;
+  string version_number = 6;
+}
+
+// Version filter parameters
+message GetModpackVersionsRequest {
+  string id = 1;
+  string game_version = 2;
+  string mod_loader = 3;
+}
+
+// Available versions
+message GetModpackVersionsResponse {
+  repeated Version versions = 1;
+}
+
+// Files sync target
+message SyncModpackFilesRequest {
+  string id = 1;
+}
+
+// Files sync result
+message SyncModpackFilesResponse {
+  int32 synced_count = 1;
+  string message = 2;
+}

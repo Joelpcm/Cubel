@@ -7,6 +7,7 @@ sandbox/
 build/
 cubel
 !proto/cubel
+!crates/proto/proto/cubel
 !docs/cubel
 web/cubel/src/lib/proto/gnostic/
 !cmd/cubel

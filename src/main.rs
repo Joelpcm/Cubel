@@ -1,10 +1,11 @@
 use anyhow::{Context, Result};
 use cubel::{
     accounts::Accounts,
-    api,
+    api::{self, Parts},
     catalog::Catalog,
     config::Config,
     db::Db,
+    discord::{DISCORD, Discord},
     engine::{self, Engine, Podman},
     faces::Faces,
     install::Installer,
@@ -50,13 +51,23 @@ async fn main() -> Result<()> {
     let transfers = Transfers::new(accounts.clone(), config.data_dir.join("transfers"))?;
     let tasks = Tasks::new(accounts.clone(), servers.clone())?;
     let modules = Modules::new(&servers, &config.data_dir)?;
-    let (router, proxy) =
-        api::router(&accounts, &servers, &tasks, &transfers, &modules, Faces::new()?, config.listen.port());
+    let bot = Discord::new(&servers, DISCORD)?;
+    let parts = Parts {
+        accounts,
+        servers: servers.clone(),
+        tasks: tasks.clone(),
+        transfers,
+        modules: modules.clone(),
+        faces: Faces::new()?,
+        bot: bot.clone(),
+    };
+    let (router, proxy) = api::router(&parts, config.listen.port());
     // Before the servers, to hear what happens to them.
     tasks.begin();
     servers.resume().await?;
     proxy.begin().await;
     modules.begin().await?;
+    bot.begin();
     tokio::spawn({
         let servers = servers.clone();
         async move {

@@ -1,0 +1,117 @@
+syntax = "proto3";
+
+package cubel.v1;
+
+import "cubel/options/v1/options.proto";
+
+// A bot of the owner that joins their Discord with the servers
+service DiscordService {
+  // The settings of the bot and how it is doing
+  rpc GetDiscord(GetDiscordRequest) returns (GetDiscordResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_SETTINGS
+      action: ACTION_TYPE_READ
+    };
+  }
+  // Change the settings of the bot, which connects again
+  rpc UpdateDiscord(UpdateDiscordRequest) returns (UpdateDiscordResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_SETTINGS
+      action: ACTION_TYPE_UPDATE
+    };
+  }
+  // What can be chosen: the Discords where the bot is, and the channels of one
+  rpc ListDiscordPlaces(ListDiscordPlacesRequest) returns (ListDiscordPlacesResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_SETTINGS
+      action: ACTION_TYPE_UPDATE
+    };
+  }
+}
+
+// How the bot is
+enum DiscordState {
+  DISCORD_STATE_UNSPECIFIED = 0;
+  // Turned off
+  DISCORD_STATE_OFF = 1;
+  DISCORD_STATE_CONNECTING = 2;
+  DISCORD_STATE_CONNECTED = 3;
+  // It does not try again until something changes
+  DISCORD_STATE_FAILED = 4;
+}
+
+// Where a server speaks
+message DiscordChannel {
+  string server_id = 1;
+  // Empty when the bot has not made it yet
+  string channel_id = 2;
+  // This server does not speak in Discord
+  bool off = 3;
+}
+
+message DiscordSettings {
+  bool enabled = 1;
+  // Never shown again once it is kept
+  string token = 2;
+  string guild_id = 3;
+  // Make a channel for each server that has none, inside of this category
+  bool make_channels = 4;
+  string category = 5;
+  // Delete the channel that the bot made when its server is deleted
+  bool delete_channels = 6;
+  // Commands that start, stop and command servers
+  bool control = 7;
+  // The chat goes both ways
+  bool chat = 8;
+  bool joins = 9;
+  bool deaths = 10;
+  bool advancements = 11;
+  // When a server starts, stops or fails
+  bool states = 12;
+  // Show the face of who speaks: Discord asks for it to mc-heads.net
+  bool faces = 13;
+  // The number of players next to the name of the bot
+  bool presence = 14;
+  // A message that always says how the servers are
+  string board_channel = 15;
+  repeated DiscordChannel channels = 16;
+}
+
+message GetDiscordRequest {}
+
+message GetDiscordResponse {
+  DiscordSettings settings = 1;
+  DiscordState state = 2;
+  // What went wrong, in plain words
+  string problem = 3;
+  string bot_name = 4;
+  // Where to invite the bot to a Discord
+  string invite_url = 5;
+}
+
+message UpdateDiscordRequest {
+  DiscordSettings settings = 1;
+}
+
+message UpdateDiscordResponse {
+  DiscordSettings settings = 1;
+}
+
+message ListDiscordPlacesRequest {
+  // Empty uses the one that is kept
+  string token = 1;
+  // Whose channels, if any
+  string guild_id = 2;
+}
+
+message DiscordPlace {
+  string id = 1;
+  string name = 2;
+}
+
+message ListDiscordPlacesResponse {
+  repeated DiscordPlace guilds = 1;
+  repeated DiscordPlace channels = 2;
+  string bot_name = 3;
+  string invite_url = 4;
+}

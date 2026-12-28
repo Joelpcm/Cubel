@@ -4,10 +4,11 @@
 use axum::{Json, Router, routing::get};
 use cubel::{
     accounts::Accounts,
-    api,
+    api::{self, Parts},
     catalog::Catalog,
     config,
     db::Db,
+    discord::Discord,
     engine::{Engine, Lines, Spec, State, Usage},
     faces::Faces,
     install::Installer,
@@ -161,6 +162,7 @@ pub struct Panel {
     pub folder: tempfile::TempDir,
     pub proxy: Arc<Proxy>,
     pub modules: Arc<Modules>,
+    pub bot: Arc<Discord>,
 }
 
 pub const PASSWORD: &str = "correct horse";
@@ -180,6 +182,7 @@ impl Panel {
         let engine = Arc::new(Fake::default());
         let folder = tempfile::tempdir().unwrap();
         let installer = Installer::new(engine.clone(), Arc::new(Versions::at(mojang).unwrap())).unwrap();
+        let base = catalog;
         let catalog = Catalog::at(&format!("{catalog}/modrinth"), &format!("{catalog}/curseforge")).unwrap();
         let packs = Packs::new(accounts.clone(), catalog, folder.path().join("modpacks")).unwrap();
         let servers = Servers::new(accounts.clone(), engine.clone(), installer, packs, folder.path()).unwrap();
@@ -187,11 +190,23 @@ impl Panel {
         let tasks = Tasks::new(accounts.clone(), servers.clone()).unwrap();
         tasks.begin();
         let modules = Modules::new(&servers, folder.path()).unwrap();
-        let (web, proxy) = api::router(&accounts, &servers, &tasks, &transfers, &modules, Faces::new().unwrap(), 8080);
+        let bot = Discord::new(&servers, &format!("{base}/discord")).unwrap();
+        let faces = Faces::new().unwrap();
+        let parts = Parts {
+            accounts: accounts.clone(),
+            servers: servers.clone(),
+            tasks,
+            transfers,
+            modules: modules.clone(),
+            faces,
+            bot: bot.clone(),
+        };
+        let (web, proxy) = api::router(&parts, 8080);
+        bot.begin();
         proxy.begin().await;
         modules.begin().await.unwrap();
         let url = serve(web).await;
-        Self { url, accounts, engine, servers, folder, proxy, modules }
+        Self { url, accounts, engine, servers, folder, proxy, modules, bot }
     }
 
     pub async fn call_from(&self, address: &str, token: &str, method: &str, body: Value) -> (u16, Value) {

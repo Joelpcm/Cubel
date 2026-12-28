@@ -12,6 +12,7 @@ pub mod config;
 pub mod connect;
 pub mod crypto;
 pub mod db;
+pub mod discord;
 pub mod doctor;
 pub mod engine;
 pub mod events;

@@ -27,10 +27,6 @@ pub fn new_code() -> String {
 }
 
 /// How secrets that nobody can guess are kept: a slow hash adds nothing.
-pub fn hex(data: &[u8]) -> String {
-    data.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 pub fn sha256_hex(data: impl AsRef<[u8]>) -> String {
     hex::encode(Sha256::digest(data.as_ref()))
 }

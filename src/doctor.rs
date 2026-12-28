@@ -303,7 +303,7 @@ impl Patient<'_> {
         if let Some(own) = find(&self.mods().await?, by).cloned() {
             let sum = mods::with(self.servers, self.id, move |files, folder, _| {
                 let raw = files.read(&join(folder, &own.file_name), 1 << 30).map_err(Error::internal)?;
-                Ok(crate::crypto::hex(&Sha1::digest(&raw)))
+                Ok(hex::encode(Sha1::digest(&raw)))
             });
             projects.extend(catalog.needs_of(&sum.await?).await.unwrap_or_default());
         }

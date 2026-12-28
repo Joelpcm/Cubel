@@ -1,6 +1,6 @@
 # Rewriting the backend in Rust
 
-Status: phases 1 to 9 done, and the modules of phase 10, on `feat/rust-backend`. The Go backend stays in the
+Status: phases 1 to 10 done, on `feat/rust-backend`. The Go backend stays in the
 repository, and keeps being the one that is released, until the Rust one does
 everything it does.
 
@@ -188,6 +188,16 @@ Phase 12 is the first point where the Rust version can be released.
   and then it does not do the same again.
 - A server that ends without an error before being ready has failed: Fabric, Forge and
   NeoForge do so when a mod breaks.
+- The Discord bot, the metrics for Prometheus and the public status are part of the
+  panel, not modules: they need no container, nor a token of the panel.
+- The bot only obeys in the Discord that the owner chose, and its commands that change
+  something begin only for its administrators. Who sets it up needs to be allowed to do
+  in all the servers what the bot can do. What players write is shown without links or
+  mentions. Channels are chosen in the web, instead of with commands.
+- `/metrics` needs an API token and only shows the servers that it can read. The public
+  status of a server is off until somebody turns it on, and has no list of servers.
+- There is no Steam bridge: it needs a Steam account in the panel, a closed program of
+  Valve in the machine and another one in the computer of each player.
 
 ## Checked for real
 
@@ -199,9 +209,8 @@ passed on Paper 1.21.11 and Vanilla 1.8.9. The proxy started, froze and woke a P
 1.21.11, which saw the real address of the player. The agent, health and completion
 passed on all of those loaders. Geyser with Floodgate, BlueMap and playit started next
 to a Paper 1.21.11, but nobody has joined from Bedrock, and playit only had a wrong
-key. The Doctor repaired
-Fabric 1.21.11, Quilt and NeoForge 1.21.1 and Forge 1.20.1. CurseForge is only
-tested against a fake one, because a key is needed.
+key. The Doctor repaired Fabric 1.21.11, Quilt and NeoForge 1.21.1 and Forge 1.20.1.
+The bot has only talked with a fake Discord. CurseForge is only tested against a fake one, because a key is needed.
 
 ## Pending
 

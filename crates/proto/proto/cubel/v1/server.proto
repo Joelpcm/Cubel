@@ -349,6 +349,8 @@ message UpdateServerRequest {
   DockerOverrides docker_overrides = 16;
   // Empty repeated cannot signal removal on its own
   bool clear_additional_ports = 19;
+  // Whether anybody can see how it is, without an account
+  optional bool public_status = 20;
 }
 
 // Updated server instance

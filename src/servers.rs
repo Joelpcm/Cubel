@@ -327,6 +327,7 @@ fn fingerprint(record: &Record, routing: &Routing) -> String {
     config.description.clear();
     config.auto_start = false;
     config.detached = false;
+    config.public_status = false;
     config.last_started = None;
     config.updated_at = None;
     config.modpack_update_version_id.clear();
@@ -1169,11 +1170,11 @@ impl Servers {
             seen.players.clear();
             seen.behind.clear();
         }
-        self.tell(&id, Kind::ServerStop, BTreeMap::new());
         let status = live.status();
         // Many loaders end without an error when a mod fails.
         let good = state.exit_code == 0 && !state.out_of_memory && status != Status::Starting;
         if status == Status::Stopping || good {
+            self.tell(&id, Kind::ServerStop, BTreeMap::new());
             live.say("info", "the server stopped");
             live.status.send_replace(Status::Stopped);
             return;
@@ -1185,6 +1186,7 @@ impl Servers {
         } else {
             format!("it ended with the code {}", state.exit_code)
         };
+        self.tell(&id, Kind::ServerStop, BTreeMap::from([("detail".into(), why.clone())]));
         live.say("error", format!("the server failed: {why}"));
         let kind = if state.out_of_memory { ServerActionKind::ServerOom } else { ServerActionKind::ServerCrash };
         self.act(&id, "Cubel", kind, why);

@@ -975,6 +975,8 @@ message Server {
   string modpack_update_dismissed_id = 60;
   // Its settings changed since it started
   bool restart_needed = 61;
+  // Anybody with its address can see how it is, without an account
+  bool public_status = 62;
 }
 
 // TCP proxy listener endpoint

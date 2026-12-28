@@ -235,3 +235,31 @@ async fn the_panel_takes_up_the_servers_that_went_on() {
     again.close().await.unwrap();
     assert_eq!(again.status(&id), cubel::proto::ServerStatus::Stopped);
 }
+
+#[tokio::test]
+async fn others_see_only_what_is_shown_to_them() {
+    let panel = Panel::with(cubel::config::Accounts::default(), &mojang().await).await;
+    let admin = panel.admin().await;
+    let id = create(&panel, &admin, json!({ "name": "A \"b\"" })).await;
+    let get = async |path: &str, token: &str| {
+        let answer =
+            reqwest::Client::new().get(format!("{}{path}", panel.url)).bearer_auth(token).send().await.unwrap();
+        (answer.status().as_u16(), answer.text().await.unwrap())
+    };
+    let page = format!("/api/v1/status/{id}");
+    assert_eq!((get(&page, "").await, get("/api/v1/status/none", "").await), ((404, "".into()), (404, "".into())));
+    panel.ok(&admin, "ServerService/UpdateServer", json!({ "id": id, "publicStatus": true })).await;
+    let (_, shown) = get(&page, "").await;
+    let shown: serde_json::Value = serde_json::from_str(&shown).unwrap();
+    assert_eq!((&shown["state"], &shown["players"]["max"]), (&json!("offline"), &json!(20)));
+
+    assert_eq!(get("/metrics", "").await.0, 401);
+    let (_, all) = get("/metrics", &admin).await;
+    assert!(all.contains(&format!("cubel_server_up{{id=\"{id}\",name=\"A \\\"b\\\"\"}} 0")), "{all}");
+    let role = json!({ "name": "tasks", "permissions": [{ "resource": "RESOURCE_TYPE_TASKS",
+        "action": "ACTION_TYPE_READ", "objectId": "" }] });
+    panel.ok(&admin, "RoleService/CreateRole", role).await;
+    let (ana, _) = panel.user(&admin, "ana", &["tasks"]).await;
+    let (status, none) = get("/metrics", &ana).await;
+    assert!(status == 200 && !none.contains(&id));
+}

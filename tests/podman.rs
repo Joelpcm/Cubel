@@ -7,13 +7,17 @@
 
 use cubel::{
     accounts::Accounts,
+    api::{self, Parts},
     backups::Order,
     catalog::Catalog,
     config,
     db::Db,
+    discord::{DISCORD, Discord},
     engine::{self, Engine, Podman},
+    faces::Faces,
     install::Installer,
     meta::LOADERS,
+    modules::Modules,
     packs::Packs,
     proto::{
         BackupScope, ProxyListener, ScheduleType, ScheduledTask, ScriptTaskConfig, Server, ServerStatus as Status,
@@ -22,6 +26,7 @@ use cubel::{
     proxy::Proxy,
     servers::Servers,
     tasks::Tasks,
+    transfers::Transfers,
     versions::Versions,
     wire,
 };
@@ -42,6 +47,26 @@ async fn panel(folder: &std::path::Path) -> (Arc<Accounts>, Arc<Servers>, Arc<Ta
     let servers = Servers::new(accounts.clone(), podman, installer, packs, folder).unwrap();
     let tasks = Tasks::new(accounts.clone(), servers.clone()).unwrap();
     (accounts, servers, tasks)
+}
+
+/// The rest of the panel.
+fn whole(
+    folder: &std::path::Path,
+    accounts: &Arc<Accounts>,
+    servers: &Arc<Servers>,
+    tasks: &Arc<Tasks>,
+) -> (axum::Router, Arc<Proxy>, Arc<Modules>) {
+    let parts = Parts {
+        accounts: accounts.clone(),
+        servers: servers.clone(),
+        tasks: tasks.clone(),
+        transfers: Transfers::new(accounts.clone(), folder.join("transfers")).unwrap(),
+        modules: Modules::new(servers, folder).unwrap(),
+        faces: Faces::new().unwrap(),
+        bot: Discord::new(servers, DISCORD).unwrap(),
+    };
+    let (web, proxy) = api::router(&parts, 8080);
+    (web, proxy, parts.modules)
 }
 
 /// Somebody who enters an old version, and stays while this exists.
@@ -177,10 +202,7 @@ const ALL: &str = "vanilla:1.21.11,vanilla:1.16.5,vanilla:1.8.9,paper:1.21.11,fo
 async fn real_servers_start_obey_and_stop() {
     let folder = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
     let (accounts, servers, tasks) = panel(folder.path()).await;
-    let transfers = cubel::transfers::Transfers::new(accounts.clone(), folder.path().join("transfers")).unwrap();
-    let faces = cubel::faces::Faces::new().unwrap();
-    let modules = cubel::modules::Modules::new(&servers, folder.path()).unwrap();
-    let (web, _proxy) = cubel::api::router(&accounts, &servers, &tasks, &transfers, &modules, faces, 8080);
+    let (web, ..) = whole(folder.path(), &accounts, &servers, &tasks);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, web).await });
@@ -318,10 +340,7 @@ async fn real_servers_start_obey_and_stop() {
 async fn the_modules_of_cubel_run() {
     let folder = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
     let (accounts, servers, tasks) = panel(folder.path()).await;
-    let transfers = cubel::transfers::Transfers::new(accounts.clone(), folder.path().join("transfers")).unwrap();
-    let modules = cubel::modules::Modules::new(&servers, folder.path()).unwrap();
-    let faces = cubel::faces::Faces::new().unwrap();
-    let (_web, proxy) = cubel::api::router(&accounts, &servers, &tasks, &transfers, &modules, faces, 8080);
+    let (_, proxy, modules) = whole(folder.path(), &accounts, &servers, &tasks);
     modules.begin().await.unwrap();
     let mut config =
         Server { name: "Casa".into(), port: 25999, memory: 3072, mc_version: "1.21.11".into(), ..Default::default() };

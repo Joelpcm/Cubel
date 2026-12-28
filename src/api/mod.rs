@@ -1,11 +1,13 @@
 //! Services of the API.
 
 mod auth;
+mod discord;
 mod files;
 mod minecraft;
 mod modpacks;
 mod mods;
 mod modules;
+mod outside;
 mod players;
 mod proxy;
 mod roles;
@@ -17,21 +19,25 @@ mod ws;
 pub(crate) use files::explain;
 
 use crate::{
-    accounts::Accounts, connect, faces::Faces, modules::Modules, oidc, proxy::Proxy, servers::Servers, tasks::Tasks,
-    transfers::Transfers,
+    accounts::Accounts, connect, discord::Discord, faces::Faces, modules::Modules, oidc, proxy::Proxy,
+    servers::Servers, tasks::Tasks, transfers::Transfers,
 };
 use axum::Router;
 use std::sync::Arc;
 
-pub fn router(
-    accounts: &Arc<Accounts>,
-    servers: &Arc<Servers>,
-    tasks: &Arc<Tasks>,
-    transfers: &Arc<Transfers>,
-    modules: &Arc<Modules>,
-    faces: Arc<Faces>,
-    port: u16,
-) -> (Router, Arc<Proxy>) {
+/// What the services of the API talk to.
+pub struct Parts {
+    pub accounts: Arc<Accounts>,
+    pub servers: Arc<Servers>,
+    pub tasks: Arc<Tasks>,
+    pub transfers: Arc<Transfers>,
+    pub modules: Arc<Modules>,
+    pub faces: Arc<Faces>,
+    pub bot: Arc<Discord>,
+}
+
+pub fn router(parts: &Parts, port: u16) -> (Router, Arc<Proxy>) {
+    let Parts { accounts, servers, tasks, transfers, modules, faces, bot } = parts;
     // The proxy also serves everything here, itself included.
     let late = proxy::Late::default();
     let api = connect::api([
@@ -46,9 +52,10 @@ pub fn router(
         mods::router(accounts, servers, transfers),
         modules::router(accounts, servers, modules),
         proxy::router(accounts, servers, &late),
-        players::router(accounts, servers, faces),
+        players::router(accounts, servers, faces.clone()),
+        discord::router(accounts, bot),
     ]);
-    let api = api.merge(ws::router(accounts, servers));
+    let api = api.merge(ws::router(accounts, servers)).merge(outside::router(accounts, servers));
     let web = match &accounts.oidc {
         Some(config) => api.merge(oidc::router(accounts, config)),
         None => api,

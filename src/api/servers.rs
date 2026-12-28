@@ -312,6 +312,7 @@ impl Api {
             config.port = request.port.unwrap_or(config.port);
             config.auto_start = request.auto_start.unwrap_or(config.auto_start);
             config.detached = request.detached.unwrap_or(config.detached);
+            config.public_status = request.public_status.unwrap_or(config.public_status);
             if request.max_players > 0 {
                 config.max_players = request.max_players;
             }

@@ -1,26 +1,12 @@
 //! The web talks to the Rust backend as it did to the Go one: Connect with JSON.
 
+mod common;
+
 use axum::{Json, Router, routing::get};
-use cubel::{api, versions::Versions};
+use common::{Panel, serve};
 use serde_json::{Value, json};
 
-async fn serve(router: Router) -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    address
-}
-
-async fn call(panel: &str, method: &str) -> (u16, Value) {
-    let answer = reqwest::Client::new()
-        .post(format!("{panel}/cubel.v1.MinecraftService/{method}"))
-        .header("connect-protocol-version", "1")
-        .json(&json!({}))
-        .send()
-        .await
-        .unwrap();
-    (answer.status().as_u16(), answer.json().await.unwrap())
-}
+const VERSIONS: &str = "MinecraftService/GetMinecraftVersions";
 
 #[tokio::test]
 async fn versions_reach_the_web() {
@@ -30,32 +16,25 @@ async fn versions_reach_the_web() {
             "time": "2024-12-03T10:12:57+00:00", "releaseTime": "2024-12-03T10:12:57+00:00", "sha1": "", "complianceLevel": 1 }],
     });
     let mojang = serve(Router::new().route("/", get(|| async { Json(manifest) }))).await;
-    let panel = serve(api::router(api::Minecraft { versions: Versions::at(mojang).unwrap() })).await;
-    let (status, body) = call(&panel, "GetMinecraftVersions").await;
-    assert_eq!(status, 200, "{body}");
+    let panel = Panel::with(Default::default(), &mojang).await;
+    let admin = panel.admin().await;
     assert_eq!(
-        body,
+        panel.ok(&admin, VERSIONS, json!({})).await,
         json!({ "latest": "1.21.4", "versions": [{ "id": "1.21.4", "type": "release",
             "releaseTime": "2024-12-03T10:12:57+00:00", "url": "https://example.com/1.21.4.json" }] })
     );
 }
 
 #[tokio::test]
-async fn errors_are_the_ones_of_connect() {
-    let nobody = Versions::at("http://127.0.0.1:1").unwrap();
-    let panel = serve(api::router(api::Minecraft { versions: nobody })).await;
-    let (status, body) = call(&panel, "GetMinecraftVersions").await;
-    assert_eq!((status, &body["code"]), (503, &json!("unavailable")));
-    assert_eq!(call(&panel, "GetModLoaders").await.1["code"], "unimplemented");
-}
-
-#[tokio::test]
 async fn speaks_binary_and_refuses_the_rest() {
-    let nobody = Versions::at("http://127.0.0.1:1").unwrap();
-    let panel = serve(api::router(api::Minecraft { versions: nobody })).await;
+    let panel = Panel::start().await;
+    let admin = panel.admin().await;
+    assert_eq!(panel.no(&admin, VERSIONS, json!({})).await, "unavailable");
+    assert_eq!(panel.no(&admin, "MinecraftService/GetModLoaders", json!({})).await, "unimplemented");
+
     let send = async |kind: &str, body: &'static [u8]| {
-        let url = format!("{panel}/cubel.v1.MinecraftService/GetMinecraftVersions");
-        let answer = reqwest::Client::new().post(url).header("content-type", kind).body(body).send().await.unwrap();
+        let request = reqwest::Client::new().post(format!("{}/cubel.v1.{VERSIONS}", panel.url)).bearer_auth(&admin);
+        let answer = request.header("content-type", kind).body(body).send().await.unwrap();
         let status = answer.status().as_u16();
         (status, answer.json::<Value>().await.unwrap_or_default()["code"].clone())
     };

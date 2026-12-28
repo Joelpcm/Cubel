@@ -1,25 +1,49 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use cubel::{
+    accounts::Accounts,
     api,
+    config::Config,
+    db::Db,
     engine::{self, Engine},
     versions::Versions,
 };
+use std::{net::SocketAddr, os::unix::fs::DirBuilderExt};
+use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::EnvFilter;
-
-/// Only this machine: there are no accounts yet.
-const ADDRESS: &str = "127.0.0.1:8080";
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     tracing_subscriber::fmt().with_env_filter(filter).init();
+    let config = Config::from_env()?;
 
     let engine = Engine::connect(&engine::default_socket()).await?;
     tracing::info!("using Podman {} without root", engine.version().await?);
 
-    let router = api::router(api::Minecraft { versions: Versions::new()? });
-    let listener = tokio::net::TcpListener::bind(ADDRESS).await?;
-    tracing::info!("listening on http://{ADDRESS}");
-    axum::serve(listener, router).with_graceful_shutdown(async { drop(tokio::signal::ctrl_c().await) }).await?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&config.data_dir)
+        .with_context(|| format!("could not create {}", config.data_dir.display()))?;
+    // Not the name of the versions in Go, which cannot be read as it is.
+    let db = Db::open(&config.data_dir.join("panel.db"))?;
+    let accounts = Accounts::new(db, config.accounts, config.trust_proxy)?;
+    let key = config.data_dir.join("recovery.key");
+    accounts.write_recovery_key(&key)?;
+    tracing::info!("if nobody can sign in, use the key in {}", key.display());
+
+    let router = api::router(&accounts, Versions::new()?);
+    let listener = tokio::net::TcpListener::bind(config.listen).await?;
+    tracing::info!("listening on http://{}", config.listen);
+    let mut terminated = signal(SignalKind::terminate())?;
+    let stop = async move {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = terminated.recv() => {}
+        }
+    };
+    axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
+        .with_graceful_shutdown(stop)
+        .await?;
     Ok(())
 }

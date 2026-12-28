@@ -1,21 +1,28 @@
 //! The part of the Connect protocol that the web uses: one request and one
 //! answer, in JSON or binary. See <https://connectrpc.com/docs/protocol>.
 
+use crate::{
+    accounts::{Accounts, Caller},
+    rpc::{Body, Call, Rule},
+};
 use axum::{
     Json, Router,
-    body::Bytes,
-    extract::DefaultBodyLimit,
+    body::to_bytes,
+    extract::{ConnectInfo, Request},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::post,
 };
-use prost::Message;
-use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
-use std::sync::Arc;
+use std::{
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    sync::Arc,
+};
 
 /// Uploads come in pieces of up to 10 MB, a third bigger in JSON.
 const MAX_BODY: usize = 16 << 20;
+/// What somebody without an account may send.
+const MAX_PUBLIC_BODY: usize = 64 << 10;
 
 /// Why a call failed, in the words of the protocol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +36,7 @@ pub enum Code {
     Internal,
     Unavailable,
     Unauthenticated,
+    ResourceExhausted,
 }
 
 impl Code {
@@ -43,6 +51,7 @@ impl Code {
             Self::Internal => ("internal", StatusCode::INTERNAL_SERVER_ERROR),
             Self::Unavailable => ("unavailable", StatusCode::SERVICE_UNAVAILABLE),
             Self::Unauthenticated => ("unauthenticated", StatusCode::UNAUTHORIZED),
+            Self::ResourceExhausted => ("resource_exhausted", StatusCode::TOO_MANY_REQUESTS),
         }
     }
 }
@@ -58,6 +67,24 @@ impl Error {
     pub fn new(code: Code, message: impl Into<String>) -> Self {
         Self { code, message: message.into() }
     }
+
+    /// Something that is not the fault of who asks: they only learn that it failed.
+    pub fn internal(error: impl std::fmt::Display) -> Self {
+        tracing::error!("{error:#}");
+        Self::new(Code::Internal, "something failed in the panel, its log says what")
+    }
+}
+
+impl From<anyhow::Error> for Error {
+    fn from(error: anyhow::Error) -> Self {
+        Self::internal(error)
+    }
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::internal(format!("database: {error}"))
+    }
 }
 
 impl IntoResponse for Error {
@@ -68,10 +95,6 @@ impl IntoResponse for Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
-
-/// A request or an answer.
-pub trait Body: Message + Default + Serialize + DeserializeOwned {}
-impl<T: Message + Default + Serialize + DeserializeOwned> Body for T {}
 
 #[derive(Clone, Copy)]
 enum Format {
@@ -105,39 +128,82 @@ impl Format {
     }
 }
 
+/// Who asks, and from where.
+pub struct Context {
+    pub address: IpAddr,
+    /// What proves who they are.
+    pub token: Option<String>,
+    caller: Option<Caller>,
+}
+
+impl Context {
+    pub fn caller(&self) -> Result<&Caller> {
+        self.caller.as_ref().ok_or_else(|| Error::new(Code::Unauthenticated, "sign in first"))
+    }
+}
+
+/// The address of the visitor. A reverse proxy adds the one it saw at the end;
+/// the rest of the header may be made up.
+fn address(request: &Request, trust_proxy: bool) -> IpAddr {
+    let written = request.headers().get_all("x-forwarded-for").iter().next_back();
+    let written = written.and_then(|value| value.to_str().ok()?.rsplit(',').next()?.trim().parse().ok());
+    let direct = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
+    written.filter(|_| trust_proxy).or(direct).unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+}
+
+fn bearer(headers: &HeaderMap) -> Option<String> {
+    let (kind, token) = headers.get(header::AUTHORIZATION)?.to_str().ok()?.split_once(' ')?;
+    (kind.eq_ignore_ascii_case("bearer") && !token.trim().is_empty()).then(|| token.trim().to_owned())
+}
+
 /// The methods of one service, all with the same state.
 pub struct Service<S> {
-    name: &'static str,
+    accounts: Arc<Accounts>,
     state: Arc<S>,
     router: Router,
 }
 
 impl<S: Send + Sync + 'static> Service<S> {
-    pub fn new(name: &'static str, state: S) -> Self {
-        Self { name, state: Arc::new(state), router: Router::new() }
+    pub fn new(accounts: &Arc<Accounts>, state: S) -> Self {
+        Self { accounts: accounts.clone(), state: Arc::new(state), router: Router::new() }
     }
 
-    pub fn method<Q, A, F>(mut self, name: &str, call: impl Fn(Arc<S>, Q) -> F + Clone + Send + Sync + 'static) -> Self
+    /// Answer a method. Its rule is checked here, so that no service can forget it.
+    pub fn method<C: Call, F>(
+        mut self,
+        _: C,
+        call: impl Fn(Arc<S>, Context, C::Request) -> F + Clone + Send + Sync + 'static,
+    ) -> Self
     where
-        Q: Body + 'static,
-        A: Body + 'static,
-        F: Future<Output = Result<A>> + Send + 'static,
+        C::Request: Send,
+        F: Future<Output = Result<C::Answer>> + Send + 'static,
     {
-        let state = self.state.clone();
-        let handler = async move |headers: HeaderMap, raw: Bytes| {
-            let Some(format) = Format::of(&headers) else {
+        let (accounts, state) = (self.accounts.clone(), self.state.clone());
+        let handler = async move |request: Request| {
+            let Some(format) = Format::of(request.headers()) else {
                 return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
             };
-            let request = match format.read(&raw) {
-                Ok(request) => request,
-                Err(error) => return error.into_response(),
+            let answer = async {
+                let public = C::RULE == Rule::Public;
+                let address = address(&request, accounts.trust_proxy);
+                let token = bearer(request.headers());
+                // Strangers are turned away before reading what they send.
+                let caller = if public { None } else { Some(accounts.caller(token.as_deref())?) };
+                let limit = if public { MAX_PUBLIC_BODY } else { MAX_BODY };
+                let raw = to_bytes(request.into_body(), limit).await;
+                let raw = raw.map_err(|_| Error::new(Code::ResourceExhausted, "the request is too big"))?;
+                let request: C::Request = format.read(&raw)?;
+                if let Some(caller) = &caller {
+                    accounts.admit(caller, C::RULE, C::object(&request))?;
+                }
+                call(state, Context { address, token, caller }, request).await
             };
-            match call(state, request).await {
+            match answer.await {
                 Ok(answer) => format.write(&answer),
                 Err(error) => error.into_response(),
             }
         };
-        self.router = self.router.route(&format!("/cubel.v1.{}/{name}", self.name), post(handler));
+        self.router = self.router.route(C::PATH, post(handler));
         self
     }
 
@@ -148,9 +214,6 @@ impl<S: Send + Sync + 'static> Service<S> {
 
 /// Join the services into the API. Calls to anything else say so.
 pub fn api(services: impl IntoIterator<Item = Router>) -> Router {
-    services
-        .into_iter()
-        .fold(Router::new(), Router::merge)
-        .fallback(async || Error::new(Code::Unimplemented, "this panel does not have that method"))
-        .layer(DefaultBodyLimit::max(MAX_BODY))
+    let missing = async || Error::new(Code::Unimplemented, "this panel does not have that method");
+    services.into_iter().fold(Router::new(), Router::merge).fallback(missing)
 }

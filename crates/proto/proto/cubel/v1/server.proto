@@ -211,22 +211,6 @@ service ServerService {
       object_id_field: "id"
     };
   }
-  // List world backups for a server
-  rpc ListBackups(ListBackupsRequest) returns (ListBackupsResponse) {
-    option (cubel.options.v1.perm) = {
-      resource: RESOURCE_TYPE_SERVERS
-      action: ACTION_TYPE_READ
-      object_id_field: "id"
-    };
-  }
-  // Restore a world backup onto a stopped server
-  rpc RestoreBackup(RestoreBackupRequest) returns (RestoreBackupResponse) {
-    option (cubel.options.v1.perm) = {
-      resource: RESOURCE_TYPE_SERVERS
-      action: ACTION_TYPE_UPDATE
-      object_id_field: "id"
-    };
-  }
 }
 
 // Server list options
@@ -580,34 +564,6 @@ message GetServerActionsResponse {
 }
 
 // A one-click fix to apply (fix_id from a finding)
-
-// One archived world snapshot
-message Backup {
-  string file_name = 1;
-  int64 size = 2;
-  google.protobuf.Timestamp created_at = 3;
-}
-
-// Backup listing for one server
-message ListBackupsRequest {
-  string id = 1;
-}
-
-// Backups ordered newest first
-message ListBackupsResponse {
-  repeated Backup backups = 1;
-}
-
-// Restore request, server must be stopped
-message RestoreBackupRequest {
-  string id = 1;
-  string file_name = 2;
-}
-
-// Restore outcome
-message RestoreBackupResponse {
-  string message = 1;
-}
 
 // Metrics history query for one server
 message GetServerMetricsHistoryRequest {

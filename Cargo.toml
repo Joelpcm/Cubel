@@ -36,11 +36,14 @@ base64 = "0.23.1"
 bollard = "0.22.0"
 cap-std = "4.0.3"
 chrono = "0.4.46"
+chrono-tz = "0.10.4"
+croner = "5.1.2"
 cubel-proto = { path = "crates/proto" }
 digest = { version = "0.11", features = ["alloc"] }
 flate2 = "1"
 futures-util = "0.3"
 hex = "0.4.3"
+hmac = "0.13"
 md-5 = "0.11"
 openidconnect = { version = "4", default-features = false }
 parking_lot = "0.12.5"

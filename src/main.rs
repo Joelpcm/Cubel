@@ -9,6 +9,7 @@ use cubel::{
     install::Installer,
     packs::Packs,
     servers::Servers,
+    tasks::Tasks,
     transfers::Transfers,
     versions::Versions,
 };
@@ -43,9 +44,12 @@ async fn main() -> Result<()> {
     let engine: Arc<dyn Engine> = Arc::new(podman);
     let installer = Installer::new(engine.clone(), Arc::new(Versions::new()?))?;
     let packs = Packs::new(accounts.clone(), Catalog::new()?, config.data_dir.join("modpacks"))?;
-    let servers = Servers::new(accounts.clone(), engine, installer, packs, config.data_dir.join("servers"));
+    let servers = Servers::new(accounts.clone(), engine, installer, packs, &config.data_dir);
     let transfers = Transfers::new(accounts.clone(), config.data_dir.join("transfers"))?;
-    let router = api::router(&accounts, &servers, &transfers);
+    let tasks = Tasks::new(accounts.clone(), servers.clone())?;
+    let router = api::router(&accounts, &servers, &tasks, &transfers);
+    // Before the servers, to hear what happens to them.
+    tasks.begin();
     servers.resume().await?;
     tokio::spawn({
         let servers = servers.clone();

@@ -44,6 +44,7 @@ pub fn router(accounts: &Arc<Accounts>, servers: &Arc<Servers>, transfers: &Arc<
         .method(call::UploadToMcLogs, Api::upload_logs)
         .method(call::AnalyzeServerImport, Api::analyze_import)
         .method(call::DiscardServerImport, Api::discard_import)
+        .method(call::GetServerActions, Api::actions)
         .method(call::DismissModpackUpdate, Api::dismiss_update)
         .router();
     let properties = Service::new(accounts, api())
@@ -70,6 +71,10 @@ fn check_volumes(caller: &Caller, wanted: Option<&DockerOverrides>, had: Option<
     } else {
         Err(Error::new(Code::PermissionDenied, "only administrators can give a server folders of the machine"))
     }
+}
+
+fn shorten(text: &str) -> String {
+    text.chars().take(500).collect()
 }
 
 fn wrong(what: &str) -> Error {
@@ -227,6 +232,7 @@ impl Api {
                 return Err(error);
             }
         }
+        self.servers.act(&record.config.id, &caller.user.username, ServerActionKind::ServerCreate, "");
         if request.start_immediately {
             self.servers.start(&record.config.id)?;
         }
@@ -252,6 +258,7 @@ impl Api {
         let caller = cx.caller()?;
         let old = self.servers.find(&request.id)?.config;
         check_volumes(caller, request.docker_overrides.as_ref(), old.docker_overrides.as_ref())?;
+        let who = caller.user.username.clone();
         let mut pack = None;
         // Its web sends the one that it has with every change.
         if !request.modpack_id.is_empty()
@@ -260,6 +267,7 @@ impl Api {
         {
             let packs = &self.servers.packs;
             let version = packs.choose(&request.modpack_id, &request.modpack_version_id).await.map_err(outside)?;
+            self.servers.act(&request.id, &who, ServerActionKind::ModpackSelect, version.name);
             pack = Some((request.modpack_id.clone(), version.id));
         }
         let loader = match request.mod_loader() {
@@ -318,29 +326,48 @@ impl Api {
         Ok(DeleteServerResponse {})
     }
 
-    async fn start(self: Arc<Self>, _: Context, request: StartServerRequest) -> Result<StartServerResponse> {
+    async fn actions(
+        self: Arc<Self>,
+        _: Context,
+        request: GetServerActionsRequest,
+    ) -> Result<GetServerActionsResponse> {
+        self.servers.find(&request.id)?;
+        let mut actions = self.servers.actions(&request.id, 500)?;
+        actions.retain(|action| action.id > request.after_id);
+        Ok(GetServerActionsResponse { actions })
+    }
+
+    async fn start(self: Arc<Self>, cx: Context, request: StartServerRequest) -> Result<StartServerResponse> {
         self.servers.start(&request.id)?;
+        self.servers.act(&request.id, &cx.caller()?.user.username, ServerActionKind::ServerStart, "");
         Ok(StartServerResponse { status: self.servers.status(&request.id) as i32 })
     }
 
-    async fn stop(self: Arc<Self>, _: Context, request: StopServerRequest) -> Result<StopServerResponse> {
+    async fn stop(self: Arc<Self>, cx: Context, request: StopServerRequest) -> Result<StopServerResponse> {
         self.servers.stop(&request.id)?;
+        self.servers.act(&request.id, &cx.caller()?.user.username, ServerActionKind::ServerStop, "");
         Ok(StopServerResponse { status: self.servers.status(&request.id) as i32 })
     }
 
-    async fn restart(self: Arc<Self>, _: Context, request: RestartServerRequest) -> Result<RestartServerResponse> {
+    async fn restart(self: Arc<Self>, cx: Context, request: RestartServerRequest) -> Result<RestartServerResponse> {
         self.servers.restart(&request.id)?;
+        let who = &cx.caller()?.user.username;
+        self.servers.act(&request.id, who, ServerActionKind::ServerStop, "to start it again");
         Ok(RestartServerResponse { status: self.servers.status(&request.id) as i32 })
     }
 
     /// Every start makes the container again, so it is the same as restarting.
-    async fn recreate(self: Arc<Self>, _: Context, request: RecreateServerRequest) -> Result<RecreateServerResponse> {
+    async fn recreate(self: Arc<Self>, cx: Context, request: RecreateServerRequest) -> Result<RecreateServerResponse> {
         self.servers.restart(&request.id)?;
+        let who = &cx.caller()?.user.username;
+        self.servers.act(&request.id, who, ServerActionKind::ServerStop, "to start it again");
         Ok(RecreateServerResponse { status: self.servers.status(&request.id) as i32 })
     }
 
-    async fn command(self: Arc<Self>, _: Context, request: SendCommandRequest) -> Result<SendCommandResponse> {
+    async fn command(self: Arc<Self>, cx: Context, request: SendCommandRequest) -> Result<SendCommandResponse> {
         self.servers.find(&request.id)?;
+        let who = &cx.caller()?.user.username;
+        self.servers.act(&request.id, who, ServerActionKind::CommandRun, shorten(&request.command));
         Ok(match self.servers.command(&request.id, &request.command).await {
             // What the game answers arrives with the console.
             Ok(()) => SendCommandResponse { success: true, ..Default::default() },
@@ -511,11 +538,15 @@ impl Api {
         request: UpdateServerPropertiesRequest,
     ) -> Result<UpdateServerPropertiesResponse> {
         let caller = cx.caller()?;
+        let changed: Vec<_> = request.updates.keys().cloned().collect();
         let (record, ()) = self.servers.edit(&request.server_id, |record| {
             settings::update(&mut record.settings, request.updates)?;
             record.settings.remove(settings::KEY);
             Ok(())
         })?;
+        // Not the values: there are passwords among them.
+        let who = &caller.user.username;
+        self.servers.act(&record.config.id, who, ServerActionKind::PropertiesUpdate, changed.join(", "));
         Ok(UpdateServerPropertiesResponse { categories: self.categories(caller, &record) })
     }
 

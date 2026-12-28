@@ -7,6 +7,7 @@
 
 use cubel::{
     accounts::Accounts,
+    backups::Order,
     catalog::Catalog,
     config,
     db::Db,
@@ -14,8 +15,12 @@ use cubel::{
     install::Installer,
     meta::LOADERS,
     packs::Packs,
-    proto::{Server, ServerStatus as Status},
+    proto::{
+        BackupScope, ScheduleType, ScheduledTask, ScriptTaskConfig, Server, ServerStatus as Status, TaskTrigger,
+        TaskType,
+    },
     servers::Servers,
+    tasks::Tasks,
     versions::Versions,
 };
 use std::{
@@ -36,7 +41,8 @@ async fn real_servers_start_obey_and_stop() {
     let accounts = Accounts::new(Db::in_memory().unwrap(), config::Accounts::default(), None, false).unwrap();
     let installer = Installer::new(podman.clone(), Arc::new(Versions::new().unwrap())).unwrap();
     let packs = Packs::new(accounts.clone(), Catalog::new().unwrap(), folder.path().join("modpacks")).unwrap();
-    let servers = Servers::new(accounts, podman, installer, packs, folder.path().join("servers"));
+    let servers = Servers::new(accounts.clone(), podman, installer, packs, folder.path());
+    let tasks = Tasks::new(accounts.clone(), servers.clone()).unwrap();
     let chosen = std::env::var("CUBEL_TEST").unwrap_or(ALL.into());
     let mut failed = Vec::new();
     for one in chosen.split(',') {
@@ -85,6 +91,26 @@ async fn real_servers_start_obey_and_stop() {
             );
             servers.command(&id, "list").await.unwrap();
             tokio::time::sleep(Duration::from_secs(2)).await;
+            let order = Order { scope: BackupScope::World, ..Default::default() };
+            let backup = servers.back_up(&id, order).await.unwrap();
+            println!("{} {} KB, {:?}", backup.name, backup.size >> 10, backup.paths);
+            std::fs::write(servers.home(&id).join("a.sh"), "echo \"$1 $(id -u) $(ls / | wc -l)\"; touch /etc/x")
+                .unwrap();
+            let script = ScheduledTask {
+                name: "a".into(),
+                server_id: id.clone(),
+                task_type: TaskType::Script as i32,
+                schedule: ScheduleType::Interval as i32,
+                interval_secs: 9999,
+                script_config: Some(ScriptTaskConfig { script_path: "a.sh".into(), args: vec!["hi".into()] }),
+                ..Default::default()
+            };
+            let run = tasks.run(tasks.keep(script).unwrap(), TaskTrigger::Manual, None).unwrap();
+            while tasks.running() > 0 {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            let ended = accounts.db.with(|tx| cubel::tasks::execution(tx, &run.id)).unwrap();
+            println!("script: {:?} {}{}", ended.status(), ended.output, ended.error);
             servers.stop(&id).unwrap();
             done = reached(Status::Stopped).await && shown.slp_available;
         }
@@ -92,6 +118,7 @@ async fn real_servers_start_obey_and_stop() {
         let text: Vec<_> = lines.iter().map(|line| line.message.as_str()).collect();
         done = done
             && text.iter().any(|line| line.contains("players online"))
+            && text.iter().any(|line| line.contains("Saved the "))
             && !text.iter().any(|line| line.contains("it did not stop when asked"));
         if !done {
             println!("{one} FAILED:\n{}", text[text.len().saturating_sub(40)..].join("\n"));

@@ -26,7 +26,13 @@ const KEEP: Duration = Duration::from_secs(4 * 3600);
 const DEBRIS: [&str; 4] = ["__MACOSX", ".DS_Store", "Thumbs.db", "desktop.ini"];
 
 /// A folder that disappears when nobody needs it.
-struct Staged(PathBuf);
+pub struct Staged(PathBuf);
+
+impl Staged {
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
 
 impl Drop for Staged {
     fn drop(&mut self) {
@@ -83,12 +89,18 @@ impl Imports {
         Self { folder, waiting: Mutex::default() }
     }
 
+    /// A folder for a while, in the same disk as the servers.
+    pub fn stage(&self) -> std::io::Result<Staged> {
+        let staged = Staged(self.folder.join(crypto::new_id()));
+        fs::create_dir_all(&staged.0)?;
+        Ok(staged)
+    }
+
     fn unpack(&self, received: &Received) -> Result<(Staged, usize)> {
         if !archive::is_archive(&received.name) {
             return Err(wrong("only .zip, .tar and .tar.gz can be imported"));
         }
-        let staged = Staged(self.folder.join(crypto::new_id()));
-        fs::create_dir_all(&staged.0).map_err(Error::internal)?;
+        let staged = self.stage().map_err(Error::internal)?;
         let source = fs::File::open(&received.path).map_err(Error::internal)?;
         let files = Rooted::open(&staged.0).map_err(Error::internal)?;
         let source = std::io::BufReader::new(source);

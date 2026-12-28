@@ -167,19 +167,35 @@ impl Accounts {
         })
     }
 
+    /// The server that something belongs to.
+    fn owner(&self, id: &str, scope: ObjectScope) -> Result<String> {
+        let table = match scope {
+            ObjectScope::Task => "tasks",
+            ObjectScope::TaskExecution => "executions",
+            // They arrive in phase 10 of docs/plans/rust-rewrite.md.
+            _ => return Err(Error::new(Code::NotFound, "not found")),
+        };
+        let found: Option<String> = self.db.with(|tx| {
+            tx.query_row(&format!("SELECT server_id FROM {table} WHERE id = ?1"), [id], |row| row.get(0)).optional()
+        })?;
+        found.ok_or_else(|| Error::new(Code::NotFound, "not found"))
+    }
+
     /// Check the rule of a method.
     pub fn admit(&self, caller: &Caller, rule: Rule, object: &str) -> Result<()> {
         let Rule::Needs { resource, action, scope, collection } = rule else {
             return Ok(());
         };
+        let owner;
         let object = match (object, scope) {
             ("", _) => ALL,
             // It asks for every object, which is not the name of one.
             (ALL, _) => return Err(Error::new(Code::InvalidArgument, "that is not an id")),
             (id, ObjectScope::Unspecified) => id,
-            // Tasks and modules belong to a server: they arrive in later
-            // phases of docs/plans/rust-rewrite.md, and until then nobody passes.
-            _ => return Err(Error::new(Code::NotFound, "not found")),
+            (id, scope) => {
+                owner = self.owner(id, scope)?;
+                &owner
+            }
         };
         if caller.access.allows(resource, action, object) || (collection && caller.access.allows_some(resource, action))
         {

@@ -201,7 +201,7 @@ async fn the_panel_takes_up_the_servers_that_went_on() {
         panel.engine.clone(),
         installer.unwrap(),
         panel.servers.packs.clone(),
-        panel.folder.path().join("servers"),
+        panel.folder.path(),
     );
     again.resume().await.unwrap();
     assert_eq!(again.status(&id), cubel::proto::ServerStatus::Starting);

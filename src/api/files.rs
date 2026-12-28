@@ -2,7 +2,7 @@
 
 use crate::{
     accounts::Accounts,
-    archive,
+    archive::{self, Names},
     connect::{Code, Context, Error, Result, Service},
     crypto, kept,
     proto::*,
@@ -239,7 +239,7 @@ impl Files {
         let packed = self.with(server, move |files, _| {
             let done = std::fs::File::create_new(&path)
                 .map_err(anyhow::Error::from)
-                .and_then(|out| archive::pack(files, &paths, io::BufWriter::new(out)));
+                .and_then(|out| archive::pack(files, &paths, Names::Short, io::BufWriter::new(out), &mut |_| Ok(())));
             done.map_err(|error| {
                 let _ = std::fs::remove_file(&path);
                 error.downcast().unwrap_or_else(io::Error::other)

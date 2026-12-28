@@ -1,6 +1,6 @@
 # Rewriting the backend in Rust
 
-Status: phases 1 to 6 done, on `feat/rust-backend`. The Go backend stays in the
+Status: phases 1 to 7 done, on `feat/rust-backend`. The Go backend stays in the
 repository, and keeps being the one that is released, until the Rust one does
 everything it does.
 
@@ -121,19 +121,36 @@ Phase 12 is the first point where the Rust version can be released.
 - Mods only for players are left out by what the pack, the jar and Modrinth say.
 - An imported server keeps its `server.properties`. One that ran a loader which Cubel
   does not install goes on with its own jar.
+- Backups have their own service instead of the one of DiscoPanel, which only knew
+  worlds. While the game runs it is told to save and stop writing, and to write again
+  however the copy ends. A copy of the whole server also remembers its loader, pack
+  and settings. The panel copies the whole server before changing its modpack, and
+  what there is before restoring; it keeps three of each. Deleting a server deletes
+  its backups.
+- Events come from the console, so they need no plugin. Deaths and advancements are
+  only believed of players who are inside.
+- Who writes a task needs the permission to do by hand what it does. Scripts run in a
+  container of their own that only sees the folder of the server.
+- Webhooks keep the names that their templates already used. What a player writes
+  cannot break the JSON, and the answer is not shown, only its code.
+- A task whose time passed more than ten minutes ago, with the panel off, waits for
+  the next time.
+- Operators and white list are given to the game as commands, so that it finds out
+  the identifier of each player by itself.
 
 ## Checked for real
 
 `cargo test --test podman -- --ignored --nocapture` installs, starts, commands and
 stops real servers. On 2026-12-28 these passed: Vanilla 1.21.11 and 1.8.9; Paper,
 Folia, Purpur and Fabric 1.21.11; Quilt, NeoForge and Forge 1.21.1; NeoForge and
-Forge 1.20.1; Forge 1.12.2; and the modpack Cobblemon for Fabric. CurseForge is only
+Forge 1.20.1; Forge 1.12.2; and the modpack Cobblemon for Fabric. Backups with the game running and scripts
+passed on Paper 1.21.11 and Vanilla 1.8.9. CurseForge is only
 tested against a fake one, because a key is needed.
 
 ## Pending
 
-- Who owns a task or a module (`Accounts::admit` refuses them until phases 7 and 10).
-- Settings that are kept but do nothing yet: icon, operators, white list, commands
-  on events, pause and stop when empty, proxy, Doctor.
+- Who owns a module (`Accounts::admit` refuses them until phase 10).
+- A task on the event of deleting a server may not run: the server is gone first.
+- Settings that are kept but do nothing yet: icon, pause when empty, proxy, Doctor.
 - Lists of versions of each loader, to choose instead of typing.
 - Hybrids with a published source: Arclight, Mohist, Youer, Banner, Ketting.

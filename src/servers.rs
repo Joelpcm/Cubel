@@ -3,17 +3,22 @@
 use crate::{
     Timestamp,
     accounts::{Accounts, time},
+    backups::{Operation, Order},
     catalog::Version,
     connect::{Code, Error, Result},
     crypto,
     db::{self, now},
     engine::{Engine, HOME, Line, Mount, Port, Spec, Usage},
+    events::{self, Event},
     imports::Imports,
     install::{Installed, Installer, Launch, Progress, Wanted, java_image, job_name},
     kept,
     packs::{self, Packs},
     ping,
-    proto::{LogEntry, ModuleProtocol, Server, ServerStatus as Status},
+    proto::{
+        BackupReason, BackupScope, LogEntry, ModuleProtocol, Server, ServerAction, ServerActionKind,
+        ServerStatus as Status, TriggeredEventType as Kind,
+    },
     rooted::Rooted,
     settings::{self, GAME_PORT, Settings, flag, number, text},
 };
@@ -21,7 +26,7 @@ use futures_util::StreamExt;
 use parking_lot::Mutex;
 use rusqlite::{OptionalExtension, Transaction, params};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
     net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
     sync::Arc,
@@ -37,6 +42,7 @@ const LOOK_DISK: Duration = Duration::from_secs(120);
 const RESTARTS: usize = 3;
 const RESTARTS_WITHIN: Duration = Duration::from_secs(600);
 const MOST_COMMAND: usize = 32_500;
+const KEPT_ACTIONS: i64 = 2000;
 const DEFAULTS: &str = "servers.defaults";
 
 /// What is kept of a server.
@@ -49,13 +55,16 @@ pub struct Record {
 }
 
 /// What happens in a server while the panel runs.
-struct Live {
+pub(crate) struct Live {
     status: watch::Sender<Status>,
     console: Mutex<VecDeque<LogEntry>>,
     news: broadcast::Sender<LogEntry>,
     seen: Mutex<Seen>,
     /// Installing, which can be left halfway.
     work: Mutex<Option<tokio::task::AbortHandle>>,
+    /// Who holds it copies, replaces or installs all the files.
+    pub(crate) files: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) operation: Arc<Operation>,
 }
 
 #[derive(Default)]
@@ -67,6 +76,10 @@ struct Seen {
     /// Identifies the settings that it is running with.
     fingerprint: String,
     failures: VecDeque<Instant>,
+    /// Who is inside, by what the console says.
+    players: BTreeSet<String>,
+    /// Since when nobody is, and whether somebody was.
+    empty: Option<(Instant, bool)>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -78,16 +91,18 @@ struct Disk {
 }
 
 pub struct Servers {
-    accounts: Arc<Accounts>,
-    engine: Arc<dyn Engine>,
+    pub(crate) accounts: Arc<Accounts>,
+    pub(crate) engine: Arc<dyn Engine>,
     pub installer: Installer,
     pub packs: Arc<Packs>,
     pub imports: Imports,
     folder: PathBuf,
+    pub(crate) backups: PathBuf,
     live: Mutex<HashMap<String, Arc<Live>>>,
+    events: broadcast::Sender<Event>,
 }
 
-fn container(id: &str) -> String {
+pub(crate) fn container(id: &str) -> String {
     format!("cubel-{id}")
 }
 
@@ -302,9 +317,14 @@ fn level(line: &str) -> &'static str {
     found.map_or("info", |(_, level)| level)
 }
 
+/// From milliseconds since 1970.
+fn moment(at: i64) -> Timestamp {
+    Timestamp { seconds: at.div_euclid(1000), nanos: at.rem_euclid(1000) as i32 * 1_000_000 }
+}
+
 fn entry(at: i64, source: &str, level: &str, message: String) -> LogEntry {
     LogEntry {
-        timestamp: Some(Timestamp { seconds: at.div_euclid(1000), nanos: at.rem_euclid(1000) as i32 * 1_000_000 }),
+        timestamp: Some(moment(at)),
         message,
         level: level.into(),
         source: source.into(),
@@ -321,6 +341,8 @@ impl Live {
             news: broadcast::Sender::new(1024),
             seen: Mutex::default(),
             work: Mutex::default(),
+            files: Arc::default(),
+            operation: Arc::default(),
         }
     }
 
@@ -335,11 +357,11 @@ impl Live {
     }
 
     /// Something that the panel says.
-    fn say(&self, level: &str, message: impl Into<String>) {
+    pub(crate) fn say(&self, level: &str, message: impl Into<String>) {
         self.write(entry(chrono::Utc::now().timestamp_millis(), "panel", level, message.into()));
     }
 
-    fn status(&self) -> Status {
+    pub(crate) fn status(&self) -> Status {
         *self.status.borrow()
     }
 
@@ -360,7 +382,7 @@ impl Live {
 }
 
 const UP: &[Status] = &[Status::Starting, Status::Running, Status::Unhealthy];
-const DOWN: &[Status] = &[Status::Stopped, Status::Error];
+pub(crate) const DOWN: &[Status] = &[Status::Stopped, Status::Error];
 
 impl Servers {
     pub fn new(
@@ -368,10 +390,12 @@ impl Servers {
         engine: Arc<dyn Engine>,
         installer: Installer,
         packs: Arc<Packs>,
-        folder: PathBuf,
+        data: &Path,
     ) -> Arc<Self> {
+        let (folder, backups) = (data.join("servers"), data.join("backups"));
         let imports = Imports::new(folder.join(".imports"));
-        Arc::new(Self { accounts, engine, installer, packs, imports, folder, live: Mutex::default() })
+        let events = broadcast::Sender::new(4096);
+        Arc::new(Self { accounts, engine, installer, packs, imports, folder, backups, live: Mutex::default(), events })
     }
 
     pub fn home(&self, id: &str) -> PathBuf {
@@ -425,12 +449,68 @@ impl Servers {
         kept
     }
 
-    fn live(&self, id: &str) -> Arc<Live> {
+    pub(crate) fn live(&self, id: &str) -> Arc<Live> {
         self.live.lock().entry(id.to_owned()).or_insert_with(|| Arc::new(Live::new())).clone()
     }
 
     pub fn status(&self, id: &str) -> Status {
         self.live(id).status()
+    }
+
+    /// Wait until a server is in one of these states.
+    pub async fn reach(&self, id: &str, wanted: &[Status]) {
+        let _ = self.live(id).status.subscribe().wait_for(|status| wanted.contains(status)).await;
+    }
+
+    pub fn events(&self) -> broadcast::Receiver<Event> {
+        self.events.subscribe()
+    }
+
+    fn tell(&self, id: &str, kind: Kind, data: BTreeMap<String, String>) {
+        // Nobody may be listening.
+        let _ = self.events.send(Event { server: id.to_owned(), kind, data });
+    }
+
+    /// Write down what happened in a server and because of whom.
+    pub fn act(&self, id: &str, who: &str, kind: ServerActionKind, message: impl Into<String>) {
+        let done = self.accounts.db.with(|tx| {
+            tx.execute(
+                "INSERT INTO actions (server_id, at, source, kind, message) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, chrono::Utc::now().timestamp_millis(), who, kind as i32, message.into()],
+            )?;
+            tx.execute(
+                "DELETE FROM actions WHERE server_id = ?1 AND id <= (SELECT id FROM actions WHERE server_id = ?1
+                 ORDER BY id DESC LIMIT 1 OFFSET ?2)",
+                params![id, KEPT_ACTIONS],
+            )
+        });
+        if let Err(error) = done {
+            tracing::warn!("what happened in {id} was not written down: {error}");
+        }
+    }
+
+    /// The last things that happened in a server, from the oldest.
+    pub fn actions(&self, id: &str, most: usize) -> Result<Vec<ServerAction>> {
+        let mut all: Vec<ServerAction> = self.accounts.db.with(|tx| {
+            tx.prepare(
+                "SELECT id, at, source, kind, message FROM actions WHERE server_id = ?1 ORDER BY id DESC LIMIT ?2",
+            )?
+            .query_map(params![id, most as i64], |row| {
+                let at: i64 = row.get(1)?;
+                Ok(ServerAction {
+                    id: row.get(0)?,
+                    timestamp: Some(moment(at)),
+                    source: row.get(2)?,
+                    kind: row.get(3)?,
+                    message: row.get(4)?,
+                    server_id: id.to_owned(),
+                    ..Default::default()
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()
+        })?;
+        all.reverse();
+        Ok(all)
     }
 
     /// A server as the web shows it.
@@ -532,12 +612,19 @@ impl Servers {
     /// Everything before the game itself runs.
     async fn prepare(&self, id: &str, live: &Live) -> anyhow::Result<()> {
         use anyhow::Context;
+        let _files = match live.files.clone().try_lock_owned() {
+            Ok(files) => files,
+            Err(_) => {
+                live.say("info", "waiting for what is being done with its files");
+                live.files.clone().lock_owned().await
+            }
+        };
         let mut record = self.find(id)?;
         let home = self.home(id);
         std::fs::create_dir_all(&home)?;
         let folder = Rooted::open(&home)?;
         let progress = |line: String| live.say("info", line);
-        self.prepare_pack(&mut record, &home, &progress).await?;
+        self.prepare_pack(&mut record, live, &home, &progress).await?;
         let wanted = Wanted {
             id: id.into(),
             loader: record.config.mod_loader(),
@@ -578,6 +665,7 @@ impl Servers {
             seen.fingerprint = spec.fingerprint;
         }
         if live.turn(&[Status::Provisioning], Status::Starting) {
+            self.tell(id, Kind::ServerStart, BTreeMap::new());
             Ok(())
         } else {
             // Somebody stopped it meanwhile.
@@ -586,11 +674,23 @@ impl Servers {
     }
 
     /// Install the modpack that somebody chose, unless it is there already.
-    async fn prepare_pack(&self, record: &mut Record, home: &Path, progress: Progress<'_>) -> anyhow::Result<()> {
+    async fn prepare_pack(
+        &self,
+        record: &mut Record,
+        live: &Live,
+        home: &Path,
+        progress: Progress<'_>,
+    ) -> anyhow::Result<()> {
         let (id, version) = (record.config.modpack_id.clone(), record.config.modpack_version_id.clone());
         let there = record.pack.as_ref().is_some_and(|had| had.id == id && had.version == version);
         if id.is_empty() || (there && !flag(&record.settings, "forceProvision")) {
             return Ok(());
+        }
+        if record.pack.as_ref().is_some_and(|had| had.version != version || had.id != id) {
+            use anyhow::Context;
+            progress("copying the whole server before the update".into());
+            let order = Order { scope: BackupScope::Full, reason: BackupReason::BeforeUpdate, ..Default::default() };
+            self.back_up_held(&record.config.id, live, order).await.context("the backup before the update")?;
         }
         let kept = self.accounts.db.with(|tx| kept::list(tx, &record.config.id))?;
         let job = packs::Job {
@@ -699,6 +799,11 @@ impl Servers {
     /// Watch a running server until it ends.
     async fn follow(self: Arc<Self>, id: String, live: Arc<Live>) {
         let name = container(&id);
+        {
+            let mut seen = live.seen.lock();
+            seen.players.clear();
+            seen.empty = Some((Instant::now(), false));
+        }
         let watching = tokio::spawn(self.clone().watch(id.clone(), live.clone()));
         let mut last = 0;
         let state = loop {
@@ -709,7 +814,7 @@ impl Servers {
                     continue;
                 }
                 last = at;
-                self.read_line(&live, (at, message));
+                self.read_line(&id, &live, (at, message));
             }
             last += 1;
             match self.engine.state(&name).await {
@@ -721,6 +826,7 @@ impl Servers {
         };
         watching.abort();
         live.seen.lock().ping = None;
+        self.tell(&id, Kind::ServerStop, BTreeMap::new());
         if live.status() == Status::Stopping || (state.exit_code == 0 && !state.out_of_memory) {
             live.say("info", "the server stopped");
             live.status.send_replace(Status::Stopped);
@@ -732,6 +838,8 @@ impl Servers {
             format!("it ended with the code {}", state.exit_code)
         };
         live.say("error", format!("the server failed: {why}"));
+        let kind = if state.out_of_memory { ServerActionKind::ServerOom } else { ServerActionKind::ServerCrash };
+        self.act(&id, "Cubel", kind, why);
         let again = {
             let mut seen = live.seen.lock();
             seen.failures.retain(|at| at.elapsed() < RESTARTS_WITHIN);
@@ -747,12 +855,45 @@ impl Servers {
         }
     }
 
-    fn read_line(&self, live: &Live, (at, message): Line) {
+    fn read_line(&self, id: &str, live: &Live, (at, message): Line) {
+        // When the panel starts, the console repeats what already happened.
+        let new = chrono::Utc::now().timestamp_millis() - at < 60_000;
         if message.contains("Done (") && message.contains("For help") {
-            live.turn(&[Status::Starting], Status::Running);
+            self.healthy(id, live, &[Status::Starting], new);
         }
+        let event = events::read(&message, |name| live.seen.lock().players.contains(name));
         let level = level(&message);
         live.write(entry(at, "server", level, message));
+        let Some((kind, mut data)) = event else { return };
+        {
+            let mut seen = live.seen.lock();
+            let player = data["player"].clone();
+            match kind {
+                Kind::PlayerJoin => {
+                    seen.empty = None;
+                    seen.players.insert(player);
+                }
+                Kind::PlayerLeave => {
+                    seen.players.remove(&player);
+                    if seen.players.is_empty() {
+                        seen.empty = Some((Instant::now(), true));
+                    }
+                }
+                _ => {}
+            }
+            data.insert("players".into(), seen.players.len().to_string());
+        }
+        if new {
+            self.tell(id, kind, data);
+        }
+    }
+
+    fn healthy(&self, id: &str, live: &Live, from: &[Status], new: bool) -> bool {
+        let changed = live.turn(from, Status::Running);
+        if changed && new {
+            self.tell(id, Kind::ServerHealthy, BTreeMap::new());
+        }
+        changed
     }
 
     /// Look every few seconds at how a running server is doing.
@@ -764,7 +905,8 @@ impl Servers {
             let (usage, ping) = tokio::join!(self.engine.usage(&name), ping::ask(address));
             quiet = if ping.is_ok() { 0 } else { quiet + 1 };
             match &ping {
-                Ok(_) => live.turn(&[Status::Starting, Status::Unhealthy], Status::Running),
+                Ok(_) if live.status() == Status::Starting => self.healthy(&id, &live, &[Status::Starting], true),
+                Ok(_) => live.turn(&[Status::Unhealthy], Status::Running),
                 // The question can be turned off in the settings.
                 Err(_) if quiet >= 6 && flag(&record.settings, "enableStatus") => {
                     live.turn(&[Status::Running], Status::Unhealthy)
@@ -779,6 +921,27 @@ impl Servers {
             };
             if old {
                 self.measure(&record, &live).await;
+            }
+            if flag(&record.settings, "enableAutostop") && live.status() == Status::Running {
+                let empty = {
+                    let mut seen = live.seen.lock();
+                    // What the game answers counts more than the console.
+                    if seen.ping.as_ref().is_some_and(|ping| ping.online > 0) {
+                        seen.empty = None;
+                    } else if seen.empty.is_none() && seen.players.is_empty() {
+                        seen.empty = Some((Instant::now(), true));
+                    }
+                    seen.empty
+                };
+                let over = empty.is_some_and(|(since, before)| {
+                    let key = if before { "autostopTimeoutEst" } else { "autostopTimeoutInit" };
+                    since.elapsed() > Duration::from_secs(number(&record.settings, key).max(60))
+                });
+                if over {
+                    live.say("info", "nobody is playing: stopping the server to save memory");
+                    self.act(&id, "Cubel", ServerActionKind::ServerStop, "nobody was playing");
+                    let _ = self.stop(&id);
+                }
             }
             tokio::time::sleep(LOOK).await;
         }
@@ -853,6 +1016,7 @@ impl Servers {
             return self.start(id);
         }
         self.stop(id)?;
+        self.tell(id, Kind::ServerRestart, BTreeMap::new());
         let (servers, id) = (self.clone(), id.to_owned());
         tokio::spawn(async move {
             live.ended().await;
@@ -867,15 +1031,19 @@ impl Servers {
     pub async fn delete(self: &Arc<Self>, id: &str) -> Result<()> {
         self.find(id)?;
         let live = self.live(id);
+        let _files = live.files.try_lock().map_err(|_| not_now("something is using the files of the server: wait"))?;
         if !live.turn(DOWN, Status::Stopping) {
             return Err(not_now("stop the server before deleting it"));
         }
-        let home = self.home(id);
+        self.tell(id, Kind::ServerDelete, BTreeMap::new());
+        let folders = [self.home(id), self.backups_of(id)];
         let done = async {
             self.engine.remove(&container(id)).await?;
-            tokio::task::spawn_blocking(move || match std::fs::remove_dir_all(home) {
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-                _ => Ok(()),
+            tokio::task::spawn_blocking(move || {
+                folders.into_iter().try_for_each(|folder| match std::fs::remove_dir_all(folder) {
+                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+                    _ => Ok(()),
+                })
             })
             .await??;
             anyhow::Ok(())

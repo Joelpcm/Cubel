@@ -21,15 +21,31 @@ pub fn check_room(folder: &Path, wanted: u64) -> Result<()> {
     Ok(())
 }
 
-/// Compress some files and folders. Returns how many files.
-pub fn pack(files: &Rooted, paths: &[String], out: impl Write + Seek) -> Result<usize> {
+/// How to name what goes in an archive.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Names {
+    /// From the folder where each path is, as who chooses some files expects.
+    Short,
+    /// From the folder of the server, to know where to put them back.
+    Whole,
+}
+
+/// Compress some files and folders. Returns how many files. `progress` gets
+/// the bytes of each piece, and can stop it.
+pub fn pack(
+    files: &Rooted,
+    paths: &[String],
+    names: Names,
+    out: impl Write + Seek,
+    progress: &mut dyn FnMut(u64) -> io::Result<()>,
+) -> Result<usize> {
     let mut zip = ZipWriter::new(out);
     let options = SimpleFileOptions::default().large_file(true);
     let mut count = 0;
+    let mut piece = vec![0; PIECE];
     for path in paths {
-        // What is inside is named from the folder where the path is.
         let clean = path.trim_matches('/');
-        let above = clean.rfind('/').map_or(0, |at| at + 1);
+        let above = if names == Names::Short { clean.rfind('/').map_or(0, |at| at + 1) } else { 0 };
         files.walk(clean, &mut |inside, folder| {
             let name = inside.get(above..).unwrap_or(inside);
             if folder {
@@ -39,10 +55,21 @@ pub fn pack(files: &Rooted, paths: &[String], out: impl Write + Seek) -> Result<
                     zip.add_directory(name, options).map_err(io::Error::other)
                 };
             }
+            // The panel's own things, and what says that the world is in use.
+            if names == Names::Whole && (name.starts_with(".cubel/") || name.ends_with("session.lock")) {
+                return Ok(());
+            }
             // The server may have deleted it, or it may be in use.
             let Ok(mut file) = files.reader(inside) else { return Ok(()) };
             zip.start_file(name, options).map_err(io::Error::other)?;
-            io::copy(&mut file, &mut zip)?;
+            loop {
+                let read = file.read(&mut piece)?;
+                if read == 0 {
+                    break;
+                }
+                zip.write_all(&piece[..read])?;
+                progress(read as u64)?;
+            }
             count += 1;
             Ok(())
         })?;
@@ -162,7 +189,7 @@ mod tests {
         files.write("worlds/one/level.dat", b"level").unwrap();
         files.write("worlds/one/region/r.0.0.mca", b"region").unwrap();
         let mut out = Cursor::new(Vec::new());
-        assert_eq!(pack(&files, &["/worlds/one".into()], &mut out).unwrap(), 2);
+        assert_eq!(pack(&files, &["/worlds/one".into()], Names::Short, &mut out, &mut |_| Ok(())).unwrap(), 2);
         out.set_position(0);
         assert_eq!(unpack("a.ZIP", out, &files, root.path(), "copy", &|_| {}).unwrap(), 2);
         assert_eq!(files.read("copy/one/region/r.0.0.mca", 10).unwrap(), b"region");

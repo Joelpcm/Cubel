@@ -12,6 +12,7 @@ use cubel::{
     install::Installer,
     packs::Packs,
     servers::Servers,
+    tasks::Tasks,
     transfers::Transfers,
     versions::Versions,
 };
@@ -111,7 +112,7 @@ impl Engine for Fake {
             let line = now.0.get(next)?.clone();
             drop(now);
             next += 1;
-            Some(((next as i64, line), (lines, next)))
+            Some(((chrono::Utc::now().timestamp_millis(), line), (lines, next)))
         });
         lines.boxed()
     }
@@ -148,9 +149,11 @@ impl Panel {
         let installer = Installer::new(engine.clone(), Arc::new(Versions::at(mojang).unwrap())).unwrap();
         let catalog = Catalog::at(&format!("{catalog}/modrinth"), &format!("{catalog}/curseforge")).unwrap();
         let packs = Packs::new(accounts.clone(), catalog, folder.path().join("modpacks")).unwrap();
-        let servers = Servers::new(accounts.clone(), engine.clone(), installer, packs, folder.path().join("servers"));
+        let servers = Servers::new(accounts.clone(), engine.clone(), installer, packs, folder.path());
         let transfers = Transfers::new(accounts.clone(), folder.path().join("transfers")).unwrap();
-        let url = serve(api::router(&accounts, &servers, &transfers)).await;
+        let tasks = Tasks::new(accounts.clone(), servers.clone()).unwrap();
+        tasks.begin();
+        let url = serve(api::router(&accounts, &servers, &tasks, &transfers)).await;
         Self { url, accounts, engine, servers, folder }
     }
 

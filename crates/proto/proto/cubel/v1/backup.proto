@@ -1,0 +1,145 @@
+syntax = "proto3";
+
+package cubel.v1;
+
+import "cubel/options/v1/options.proto";
+import "cubel/v1/storage.proto";
+import "google/protobuf/timestamp.proto";
+
+// Backups of the worlds and of whole servers
+service BackupService {
+  // Backups of a server, and what is happening with them
+  rpc ListBackups(ListBackupsRequest) returns (ListBackupsResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_SERVERS
+      action: ACTION_TYPE_READ
+      object_id_field: "server_id"
+    };
+  }
+  // Begin a backup
+  rpc CreateBackup(CreateBackupRequest) returns (CreateBackupResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_SERVERS
+      action: ACTION_TYPE_UPDATE
+      object_id_field: "server_id"
+    };
+  }
+  // Begin to put back what a backup has, in a stopped server
+  rpc RestoreBackup(RestoreBackupRequest) returns (RestoreBackupResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_SERVERS
+      action: ACTION_TYPE_UPDATE
+      object_id_field: "server_id"
+    };
+  }
+  // Delete a backup
+  rpc DeleteBackup(DeleteBackupRequest) returns (DeleteBackupResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_SERVERS
+      action: ACTION_TYPE_DELETE
+      object_id_field: "server_id"
+    };
+  }
+  // Prepare the download of a backup
+  rpc InitBackupDownload(InitBackupDownloadRequest) returns (InitBackupDownloadResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_FILES
+      action: ACTION_TYPE_READ
+      object_id_field: "server_id"
+    };
+  }
+}
+
+// What is copied
+enum BackupScope {
+  option (cubel.options.v1.enum_type) = {label: "Backup Scope"};
+  BACKUP_SCOPE_UNSPECIFIED = 0 [(cubel.options.v1.value) = {label: "Unknown"}];
+  BACKUP_SCOPE_WORLD = 1 [(cubel.options.v1.value) = {label: "World"}];
+  BACKUP_SCOPE_FULL = 2 [(cubel.options.v1.value) = {label: "Whole server"}];
+  BACKUP_SCOPE_PATHS = 3 [(cubel.options.v1.value) = {label: "Some files"}];
+}
+
+// Why it was made
+enum BackupReason {
+  option (cubel.options.v1.enum_type) = {label: "Backup Reason"};
+  BACKUP_REASON_UNSPECIFIED = 0 [(cubel.options.v1.value) = {label: "Unknown"}];
+  BACKUP_REASON_MANUAL = 1 [(cubel.options.v1.value) = {label: "By hand"}];
+  BACKUP_REASON_TASK = 2 [(cubel.options.v1.value) = {label: "Scheduled"}];
+  BACKUP_REASON_BEFORE_UPDATE = 3 [(cubel.options.v1.value) = {label: "Before an update"}];
+  BACKUP_REASON_BEFORE_RESTORE = 4 [(cubel.options.v1.value) = {label: "Before a restore"}];
+}
+
+// One backup
+message Backup {
+  string name = 1; // Of its file, unique per server
+  int64 size = 2;
+  google.protobuf.Timestamp created_at = 3;
+  BackupScope scope = 4;
+  BackupReason reason = 5;
+  string mc_version = 6;
+  string modpack_version_id = 7;
+  repeated string paths = 8; // What it has
+  string task_id = 9; // The task that made it
+}
+
+// Copying or restoring
+message BackupOperation {
+  bool restoring = 1;
+  bool running = 2;
+  int64 bytes_done = 3;
+  int64 bytes_total = 4;
+  string error = 5; // Why the last one failed
+}
+
+// Backups request
+message ListBackupsRequest {
+  string server_id = 1;
+}
+
+// Backups from the newest to the oldest
+message ListBackupsResponse {
+  repeated Backup backups = 1;
+  // The one under way, or the last one
+  BackupOperation operation = 2;
+}
+
+// Backup to make
+message CreateBackupRequest {
+  string server_id = 1;
+  BackupScope scope = 2;
+}
+
+// Empty create response, the operation tells how it goes
+message CreateBackupResponse {}
+
+// Backup to restore
+message RestoreBackupRequest {
+  string server_id = 1;
+  string name = 2;
+  bool skip_safety_backup = 3; // Do not copy first what there is now
+}
+
+// Empty restore response, the operation tells how it goes
+message RestoreBackupResponse {}
+
+// Backup to delete
+message DeleteBackupRequest {
+  string server_id = 1;
+  string name = 2;
+}
+
+// Empty delete response
+message DeleteBackupResponse {}
+
+// Backup to download
+message InitBackupDownloadRequest {
+  string server_id = 1;
+  string name = 2;
+}
+
+// Download, from /api/v1/download/{session_id}
+message InitBackupDownloadResponse {
+  string session_id = 1;
+  string filename = 2;
+  int64 total_size = 3;
+}

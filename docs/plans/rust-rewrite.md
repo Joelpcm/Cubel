@@ -226,8 +226,8 @@ Forge 1.20.1; Forge 1.12.2; and the modpack Cobblemon for Fabric. Backups with t
 passed on Paper 1.21.11 and Vanilla 1.8.9. The proxy started, froze and woke a Paper
 1.21.11, which saw the real address of the player. The agent, health and completion
 passed on all of those loaders. Geyser with Floodgate, BlueMap and playit started next
-to a Paper 1.21.11, but nobody has joined from Bedrock, and playit only had a wrong
-key. The Doctor repaired Fabric 1.21.11, Quilt and NeoForge 1.21.1 and Forge 1.20.1.
+to a Paper 1.21.11, and playit only had a wrong key. Players joined a Paper 26.4.1 from
+Java and from Bedrock. The Doctor repaired Fabric 1.21.11, Quilt and NeoForge 1.21.1 and Forge 1.20.1.
 The bot has only talked with a fake Discord. CurseForge is only tested against a fake one, because a key is needed.
 
 A real Cubel 0.0.4, with its data made by the release, was brought with its two accounts,
@@ -235,7 +235,7 @@ servers, tasks and backups: the old passwords, tokens, worlds and backups work. 
 installer was tried in Debian 13 inside of a container of Proxmox: new, bringing the old
 data, updating, updating to a broken program (it went back), and removing.
 
-Not tried: joining from Bedrock, OIDC with a real provider, CurseForge with a key, playit
+Not tried: OIDC with a real provider, CurseForge with a key, playit
 with a key, the bot in a real Discord, Fedora, Ubuntu, ARM64 and the jobs of GitHub.
 
 ## Pending

@@ -55,7 +55,10 @@ pub struct Accounts {
     pub db: Db,
     pub limiter: Limiter,
     pub trust_proxy: bool,
+    pub oidc: Option<config::Oidc>,
     settings: RwLock<config::Accounts>,
+    /// The hash of the code that creates the first account.
+    setup: Mutex<Option<String>>,
     recovery: Mutex<Option<String>>,
 }
 
@@ -64,7 +67,12 @@ pub fn time(seconds: i64) -> Timestamp {
 }
 
 impl Accounts {
-    pub fn new(db: Db, mut settings: config::Accounts, trust_proxy: bool) -> anyhow::Result<Arc<Self>> {
+    pub fn new(
+        db: Db,
+        mut settings: config::Accounts,
+        oidc: Option<config::Oidc>,
+        trust_proxy: bool,
+    ) -> anyhow::Result<Arc<Self>> {
         db.with(|tx| {
             seed(tx)?;
             for (key, value) in [
@@ -81,12 +89,14 @@ impl Accounts {
             }
             anyhow::Ok(())
         })?;
-        anyhow::ensure!(settings.local, "CUBEL_AUTH_LOCAL_ENABLED is false: nobody could sign in");
+        anyhow::ensure!(settings.local || oidc.is_some(), "without passwords or OIDC nobody could sign in");
         settings.session_seconds = settings.session_seconds.clamp(MIN_SESSION, MAX_SESSION);
         Ok(Arc::new(Self {
             db,
             limiter: Limiter::default(),
             trust_proxy,
+            oidc,
+            setup: Mutex::default(),
             settings: RwLock::new(settings),
             recovery: Mutex::default(),
         }))
@@ -179,6 +189,21 @@ impl Accounts {
         }
     }
 
+    /// A new code for creating the first account, if there is none yet. Without
+    /// it, whoever found the panel first would own it.
+    pub fn new_setup_code(&self) -> Result<Option<String>> {
+        if !self.settings.read().local || self.db.with(has_users)? {
+            return Ok(None);
+        }
+        let code = crypto::new_code();
+        *self.setup.lock() = Some(crypto::sha256_hex(&code));
+        Ok(Some(code))
+    }
+
+    pub fn is_setup_code(&self, code: &str) -> bool {
+        self.setup.lock().as_deref() == Some(&crypto::sha256_hex(code.trim().to_uppercase()))
+    }
+
     /// Start a session. The token is only known by who receives it.
     pub fn open_session(&self, user: &str) -> Result<(String, i64)> {
         let token = crypto::new_secret();
@@ -229,6 +254,14 @@ impl Accounts {
         Ok(())
     }
 
+    /// Tell the owner of the machine how to create the first account.
+    pub fn announce_setup(&self) -> Result<()> {
+        if let Some(code) = self.new_setup_code()? {
+            tracing::info!("create the first account in the web with this setup code: {code}");
+        }
+        Ok(())
+    }
+
     /// Remove every account, so that the first one can be created again.
     pub fn recover(&self, key: &str) -> Result<()> {
         // Comparing hashes says nothing about the key through how long it takes.
@@ -240,6 +273,7 @@ impl Accounts {
         self.save_settings(config::Accounts { local: true, ..self.settings() })?;
         *recovery = None;
         tracing::warn!("the recovery key was used: every account was removed");
+        self.announce_setup()?;
         Ok(())
     }
 }
@@ -416,15 +450,20 @@ pub fn insert_local(tx: &Transaction, username: &str, email: &str, hash: &str) -
     if added == 1 { Ok(id) } else { Err(Error::new(Code::AlreadyExists, "that user name is taken")) }
 }
 
-/// Fail if nobody who can sign in would be left with the administrator role.
-pub fn require_an_admin(tx: &Transaction) -> Result<()> {
-    let left: bool = tx.query_row(
+/// Whether an active administrator exists, maybe only among those who sign in one way.
+pub fn has_admin(tx: &Transaction, provider: Option<AuthProvider>) -> rusqlite::Result<bool> {
+    tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM users u JOIN user_roles a ON a.user_id = u.id
-         JOIN roles r ON r.id = a.role_id WHERE r.name = ?1 AND u.active = 1)",
-        [ADMIN],
+         JOIN roles r ON r.id = a.role_id
+         WHERE r.name = ?1 AND u.active = 1 AND u.provider = coalesce(?2, u.provider))",
+        params![ADMIN, provider.map(|provider| provider as i32)],
         |row| row.get(0),
-    )?;
-    if left {
+    )
+}
+
+/// Fail if nobody would be left with the administrator role.
+pub fn require_an_admin(tx: &Transaction) -> Result<()> {
+    if has_admin(tx, None)? {
         Ok(())
     } else {
         Err(Error::new(Code::FailedPrecondition, "the panel would be left without an active administrator"))

@@ -18,6 +18,14 @@ pub fn new_secret() -> String {
     URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>())
 }
 
+/// A code to copy by hand: 60 bits, without letters that look alike.
+pub fn new_code() -> String {
+    const LETTERS: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let code = rand::random::<[u8; 12]>().map(|byte| LETTERS[usize::from(byte) % LETTERS.len()] as char);
+    let parts: Vec<String> = code.chunks(4).map(|part| part.iter().collect()).collect();
+    parts.join("-")
+}
+
 /// How secrets that nobody can guess are kept: a slow hash adds nothing.
 pub fn sha256_hex(data: impl AsRef<[u8]>) -> String {
     hex::encode(Sha256::digest(data.as_ref()))

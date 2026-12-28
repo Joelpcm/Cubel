@@ -28,7 +28,11 @@ impl Panel {
 
     pub async fn with(settings: config::Accounts, mojang: &str) -> Self {
         // Tests act as many visitors, each with the address they write.
-        let accounts = Accounts::new(Db::in_memory().unwrap(), settings, true).unwrap();
+        Self::build(settings, None, mojang).await
+    }
+
+    pub async fn build(settings: config::Accounts, oidc: Option<config::Oidc>, mojang: &str) -> Self {
+        let accounts = Accounts::new(Db::in_memory().unwrap(), settings, oidc, true).unwrap();
         let url = serve(api::router(&accounts, Versions::at(mojang).unwrap())).await;
         Self { url, accounts }
     }
@@ -68,7 +72,9 @@ impl Panel {
 
     /// Create the first account and sign in.
     pub async fn admin(&self) -> String {
-        self.ok("", "AuthService/Register", json!({ "username": "joel", "password": PASSWORD })).await;
+        let code = self.accounts.new_setup_code().unwrap().unwrap();
+        let body = json!({ "username": "joel", "password": PASSWORD, "inviteCode": code.to_lowercase() });
+        self.ok("", "AuthService/Register", body).await;
         self.login("joel").await
     }
 

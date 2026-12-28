@@ -37,6 +37,7 @@ cap-std = "4.0.3"
 chrono = "0.4.46"
 cubel-proto = { path = "crates/proto" }
 hex = "0.4.3"
+openidconnect = { version = "4", default-features = false }
 parking_lot = "0.12.5"
 prost = "0.14.6"
 rand = "0.10"

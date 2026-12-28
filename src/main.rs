@@ -27,9 +27,10 @@ async fn main() -> Result<()> {
         .with_context(|| format!("could not create {}", config.data_dir.display()))?;
     // Not the name of the versions in Go, which cannot be read as it is.
     let db = Db::open(&config.data_dir.join("panel.db"))?;
-    let accounts = Accounts::new(db, config.accounts, config.trust_proxy)?;
+    let accounts = Accounts::new(db, config.accounts, config.oidc, config.trust_proxy)?;
     let key = config.data_dir.join("recovery.key");
     accounts.write_recovery_key(&key)?;
+    accounts.announce_setup()?;
     tracing::info!("if nobody can sign in, use the key in {}", key.display());
 
     let router = api::router(&accounts, Versions::new()?);

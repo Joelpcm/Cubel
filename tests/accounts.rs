@@ -36,8 +36,16 @@ async fn strangers_only_reach_what_is_public() {
 async fn the_first_account_rules_and_then_the_door_closes() {
     let panel = Panel::start().await;
     assert_eq!(panel.ok("", "AuthService/GetAuthStatus", json!({})).await["firstUserSetup"], true);
-    let short = json!({ "username": "joel", "password": "short" });
-    assert_eq!(panel.no("", "AuthService/Register", short).await, "invalid_argument");
+    // Whoever finds the panel first does not own it.
+    let code = panel.accounts.new_setup_code().unwrap().unwrap();
+    for (password, code, error) in [
+        (PASSWORD, "", "permission_denied"),
+        (PASSWORD, "AAAA", "permission_denied"),
+        ("short", &code, "invalid_argument"),
+    ] {
+        let body = json!({ "username": "joel", "password": password, "inviteCode": code });
+        assert_eq!(panel.no("", "AuthService/Register", body).await, error);
+    }
     let admin = panel.admin().await;
     let me = panel.ok(&admin, "AuthService/GetCurrentUser", json!({})).await;
     assert_eq!(me["user"]["roles"], json!(["admin"]));
@@ -211,6 +219,7 @@ async fn the_recovery_key_works_once() {
     use std::os::unix::fs::PermissionsExt;
     let panel = Panel::start().await;
     let admin = panel.admin().await;
+    let invite = panel.ok(&admin, "AuthService/CreateInvite", json!({})).await["invite"]["code"].clone();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("recovery.key");
     std::fs::write(&path, "old").unwrap();
@@ -220,6 +229,9 @@ async fn the_recovery_key_works_once() {
     assert_eq!(panel.no("", "AuthService/UseRecoveryKey", json!({ "recoveryKey": "old" })).await, "permission_denied");
     panel.ok("", "AuthService/UseRecoveryKey", key.clone()).await;
     assert_eq!(panel.no(&admin, "AuthService/GetCurrentUser", json!({})).await, "unauthenticated");
+    // An invitation from before does not make an administrator.
+    let old = json!({ "username": "guest", "password": PASSWORD, "inviteCode": invite });
+    assert_eq!(panel.no("", "AuthService/Register", old).await, "permission_denied");
     panel.admin().await;
     assert_eq!(panel.no("", "AuthService/UseRecoveryKey", key).await, "permission_denied");
 }

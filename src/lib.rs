@@ -10,6 +10,7 @@ pub mod db;
 pub mod engine;
 pub mod limiter;
 pub mod net;
+pub mod oidc;
 pub mod rooted;
 pub mod versions;
 

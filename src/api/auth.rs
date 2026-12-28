@@ -25,6 +25,7 @@ pub fn router(accounts: &Arc<Accounts>) -> Router {
         .method(call::Register, Auth::register)
         .method(call::GetCurrentUser, Auth::current)
         .method(call::ChangePassword, Auth::change_password)
+        .method(call::GetOidcLoginUrl, Auth::oidc_url)
         .method(call::GetAuthConfig, Auth::config)
         .method(call::UpdateAuthSettings, Auth::update_settings)
         .method(call::CreateInvite, Auth::create_invite)
@@ -44,7 +45,7 @@ impl Auth {
         let settings = self.accounts.settings();
         Ok(GetAuthStatusResponse {
             local_auth_enabled: settings.local,
-            oidc_enabled: false,
+            oidc_enabled: self.accounts.oidc.is_some(),
             allow_registration: settings.local && settings.registration,
             first_user_setup: settings.local && !self.accounts.db.with(accounts::has_users)?,
             anonymous_access_enabled: settings.anonymous,
@@ -93,13 +94,24 @@ impl Auth {
         let target = code.as_deref().map_or("registration".to_owned(), |code| format!("invite {code}"));
         let attempt = self.accounts.limiter.attempt(cx.address, &target)?;
 
-        let invite = self.accounts.db.with(|tx| match &code {
-            Some(code) => usable_invite(tx, code)?
-                .map(Some)
-                .ok_or_else(|| Error::new(Code::NotFound, "that invitation is not valid any more")),
-            None if settings.registration || !accounts::has_users(tx)? => Ok(None),
-            None => Err(closed()),
-        })?;
+        // The first account is the administrator: only for who can read the
+        // log of the panel, whatever invitations remain from before.
+        let first = !self.accounts.db.with(accounts::has_users)?;
+        let invite = if first {
+            if !code.as_deref().is_some_and(|code| self.accounts.is_setup_code(code)) {
+                let message = "the first account needs the setup code that the log of the panel shows";
+                return Err(Error::new(Code::PermissionDenied, message));
+            }
+            None
+        } else {
+            self.accounts.db.with(|tx| match &code {
+                Some(code) => usable_invite(tx, code)?
+                    .map(Some)
+                    .ok_or_else(|| Error::new(Code::NotFound, "that invitation is not valid any more")),
+                None if settings.registration => Ok(None),
+                None => Err(closed()),
+            })?
+        };
         if let Some((_, Some(hash))) = &invite {
             let pin = request.invite_pin.filter(|pin| !pin.is_empty());
             let pin = pin.ok_or_else(|| Error::new(Code::InvalidArgument, "that invitation needs its PIN"))?;
@@ -113,8 +125,7 @@ impl Auth {
 
         // Everything is checked again: somebody else may have been faster.
         let user = self.accounts.db.with(|tx| {
-            let first = !accounts::has_users(tx)?;
-            if invite.is_none() && !first && !settings.registration {
+            if first == accounts::has_users(tx)? {
                 return Err(closed());
             }
             let id = accounts::insert_local(tx, &request.username, &request.email, &hash)?;
@@ -187,6 +198,13 @@ impl Auth {
         Ok(ChangePasswordResponse { message: "password changed".into() })
     }
 
+    async fn oidc_url(self: Arc<Self>, _: Context, _: GetOidcLoginUrlRequest) -> Result<GetOidcLoginUrlResponse> {
+        if self.accounts.oidc.is_none() {
+            return Err(Error::new(Code::FailedPrecondition, "OIDC is not configured"));
+        }
+        Ok(GetOidcLoginUrlResponse { login_url: crate::oidc::LOGIN.into() })
+    }
+
     fn describe_config(&self) -> Result<GetAuthConfigResponse> {
         let settings = self.accounts.settings();
         Ok(GetAuthConfigResponse {
@@ -195,7 +213,12 @@ impl Auth {
             anonymous_access: settings.anonymous,
             session_timeout: settings.session_seconds.try_into().unwrap_or(i32::MAX),
             first_user_setup: settings.local && !self.accounts.db.with(accounts::has_users)?,
-            ..Default::default()
+            oidc_enabled: self.accounts.oidc.is_some(),
+            oidc_issuer_uri: self.accounts.oidc.as_ref().map(|oidc| oidc.issuer.clone()),
+            oidc_client_id: self.accounts.oidc.as_ref().map(|oidc| oidc.client_id.clone()),
+            oidc_redirect_url: self.accounts.oidc.as_ref().map(|oidc| oidc.redirect_url.clone()),
+            oidc_scopes: self.accounts.oidc.as_ref().map(|oidc| oidc.scopes.clone()).unwrap_or_default(),
+            oidc_role_claim: self.accounts.oidc.as_ref().map(|oidc| oidc.role_claim.clone()),
         })
     }
 
@@ -218,10 +241,14 @@ impl Auth {
         if !(MIN_SESSION..=MAX_SESSION).contains(&new.session_seconds) {
             return Err(Error::new(Code::InvalidArgument, "sessions last from 5 minutes to 400 days"));
         }
-        // Without passwords there would be no way in, and nobody may enter
-        // without proving who they are.
-        if !new.local {
-            return Err(Error::new(Code::FailedPrecondition, "nobody could sign in without passwords"));
+        // Passwords stay until an administrator can sign in without them.
+        if !new.local && old.local {
+            let other_way = self.accounts.oidc.is_some()
+                && self.accounts.db.with(|tx| accounts::has_admin(tx, Some(AuthProvider::Oidc)))?;
+            if !other_way {
+                let message = "without passwords, no administrator could sign in";
+                return Err(Error::new(Code::FailedPrecondition, message));
+            }
         }
         self.accounts.save_settings(new)?;
         Ok(UpdateAuthSettingsResponse { config: Some(self.describe_config()?) })

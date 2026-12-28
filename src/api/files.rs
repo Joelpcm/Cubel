@@ -4,7 +4,7 @@ use crate::{
     accounts::Accounts,
     archive,
     connect::{Code, Context, Error, Result, Service},
-    crypto,
+    crypto, kept,
     proto::*,
     rooted::{Entry, Rooted, join},
     rpc::{ActionType, ResourceType, file_service as call, upload_service},
@@ -37,14 +37,19 @@ struct Extraction {
 }
 
 struct Files {
+    accounts: Arc<Accounts>,
     servers: Arc<Servers>,
     transfers: Arc<Transfers>,
     extractions: Arc<Mutex<HashMap<String, Extraction>>>,
 }
 
 pub fn router(accounts: &Arc<Accounts>, servers: &Arc<Servers>, transfers: &Arc<Transfers>) -> Router {
-    let files =
-        Files { servers: servers.clone(), transfers: transfers.clone(), extractions: Arc::new(Mutex::default()) };
+    let files = Files {
+        accounts: accounts.clone(),
+        servers: servers.clone(),
+        transfers: transfers.clone(),
+        extractions: Arc::new(Mutex::default()),
+    };
     let files = Service::new(accounts, files)
         .method(call::ListFiles, Files::list)
         .method(call::GetFile, Files::get)
@@ -173,7 +178,15 @@ impl Files {
         if request.content.len() as u64 > MOST {
             return Err(Error::new(Code::FailedPrecondition, "the file is too big: upload it instead"));
         }
-        self.with(&request.server_id, move |files, _| files.write(&request.path, &request.content)).await?;
+        let server = request.server_id.clone();
+        let edits = self.with(&request.server_id, move |files, _| {
+            let file = request.path.trim_start_matches('/');
+            let before = if kept::is_settings(file) { files.read(file, MOST).unwrap_or_default() } else { Vec::new() };
+            files.write(&request.path, &request.content)?;
+            Ok(kept::edits(file, &before, &request.content))
+        });
+        let edits = edits.await?;
+        self.accounts.db.with(|tx| edits.iter().try_for_each(|edit| kept::keep(tx, &server, edit)))?;
         Ok(UpdateFileResponse { message: "file saved".into(), path })
     }
 

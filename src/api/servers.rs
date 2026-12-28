@@ -3,10 +3,13 @@
 use crate::{
     accounts::{Accounts, Caller},
     connect::{Code, Context, Error, Result, Service},
+    kept::{self, Kept},
+    packs::outside,
     proto::*,
     rpc::{ActionType, ResourceType, properties_service, server_service as call},
     servers::{self, Record, Servers},
     settings,
+    transfers::Transfers,
 };
 use axum::Router;
 use serde_json::json;
@@ -17,10 +20,11 @@ const MCLOGS: &str = "https://api.mclo.gs/1/log";
 struct Api {
     accounts: Arc<Accounts>,
     servers: Arc<Servers>,
+    transfers: Arc<Transfers>,
 }
 
-pub fn router(accounts: &Arc<Accounts>, servers: &Arc<Servers>) -> Router {
-    let api = || Api { accounts: accounts.clone(), servers: servers.clone() };
+pub fn router(accounts: &Arc<Accounts>, servers: &Arc<Servers>, transfers: &Arc<Transfers>) -> Router {
+    let api = || Api { accounts: accounts.clone(), servers: servers.clone(), transfers: transfers.clone() };
     let own = Service::new(accounts, api())
         .method(call::ListServers, Api::list)
         .method(call::GetServer, Api::get)
@@ -38,12 +42,20 @@ pub fn router(accounts: &Arc<Accounts>, servers: &Arc<Servers>) -> Router {
         .method(call::SendCommand, Api::command)
         .method(call::SendChat, Api::chat)
         .method(call::UploadToMcLogs, Api::upload_logs)
+        .method(call::AnalyzeServerImport, Api::analyze_import)
+        .method(call::DiscardServerImport, Api::discard_import)
+        .method(call::DismissModpackUpdate, Api::dismiss_update)
         .router();
     let properties = Service::new(accounts, api())
         .method(properties_service::GetServerProperties, Api::settings)
         .method(properties_service::UpdateServerProperties, Api::update_settings)
         .method(properties_service::GetGlobalSettings, Api::defaults)
         .method(properties_service::UpdateGlobalSettings, Api::update_defaults)
+        .method(properties_service::ListKeptSettings, Api::kept)
+        .method(properties_service::KeepSetting, Api::keep)
+        .method(properties_service::ForgetSetting, Api::forget)
+        .method(properties_service::ListSettingsFiles, Api::settings_files)
+        .method(properties_service::ListFileSettings, Api::file_settings)
         .router();
     own.merge(properties)
 }
@@ -58,6 +70,19 @@ fn check_volumes(caller: &Caller, wanted: Option<&DockerOverrides>, had: Option<
     } else {
         Err(Error::new(Code::PermissionDenied, "only administrators can give a server folders of the machine"))
     }
+}
+
+fn wrong(what: &str) -> Error {
+    Error::new(Code::InvalidArgument, what)
+}
+
+/// Do something slow with files.
+async fn slowly<T: Send + 'static>(run: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(run).await.map_err(Error::internal)?
+}
+
+fn written(kept: Kept) -> FileSetting {
+    FileSetting { file: kept.file, key: kept.key, value: kept.value }
 }
 
 impl Api {
@@ -121,27 +146,46 @@ impl Api {
     }
 
     async fn create(self: Arc<Self>, cx: Context, request: CreateServerRequest) -> Result<CreateServerResponse> {
-        check_volumes(cx.caller()?, request.docker_overrides.as_ref(), None)?;
-        if !request.modpack_id.is_empty() || !request.world_upload_session_id.is_empty() {
-            return Err(Error::new(Code::Unimplemented, "modpacks and worlds cannot be used yet"));
+        let caller = cx.caller()?;
+        check_volumes(caller, request.docker_overrides.as_ref(), None)?;
+        let ways = [&request.modpack_id, &request.import_id, &request.world_upload_session_id];
+        if ways.iter().filter(|way| !way.is_empty()).count() > 1 {
+            return Err(wrong("choose one of a modpack, a whole server and a world"));
         }
-        let loader = match request.mod_loader() {
-            ModLoader::Unspecified => ModLoader::Vanilla,
-            loader => loader,
-        };
-        self.check_version(loader, &request.mc_version).await?;
+        let (mut loader, mut mc_version) = (request.mod_loader(), request.mc_version);
+        let mut pack = String::new();
+        if request.modpack_id.is_empty() {
+            if loader == ModLoader::Unspecified {
+                loader = ModLoader::Vanilla;
+            }
+            self.check_version(loader, &mc_version).await?;
+        } else {
+            let packs = &self.servers.packs;
+            let version = packs.choose(&request.modpack_id, &request.modpack_version_id).await.map_err(outside)?;
+            // The pack says the exact ones when it is installed.
+            loader = version.loaders.first().copied().unwrap_or(ModLoader::Vanilla);
+            mc_version = version.mc_versions.first().cloned().unwrap_or_default();
+            pack = version.id;
+        }
         let port = match request.port {
             0 => servers::free_port(&self.servers.list()?).unwrap_or_default().into(),
             port => port,
+        };
+        let memory = match request.memory {
+            // Packs need more than the game alone.
+            0 if !request.modpack_id.is_empty() => 6144,
+            memory => memory,
         };
         let config = Server {
             name: request.name,
             description: request.description,
             mod_loader: loader as i32,
-            mc_version: request.mc_version,
+            mc_version,
+            modpack_id: request.modpack_id,
+            modpack_version_id: pack,
             port,
             max_players: request.max_players,
-            memory: request.memory,
+            memory,
             memory_min: request.memory_min,
             memory_max: request.memory_max,
             docker_image: request.docker_image,
@@ -152,10 +196,37 @@ impl Api {
             ..Default::default()
         };
         let mut chosen = HashMap::new();
+        let import = match request.import_id.as_str() {
+            "" => None,
+            id => Some(self.servers.imports.take(&caller.user.id, id)?),
+        };
+        if let Some(import) = &import {
+            chosen.extend(import.found.settings.clone());
+            if import.found.loader == loader && import.found.mc_version == config.mc_version {
+                chosen.insert("loaderVersion".into(), import.found.loader_version.clone());
+            }
+        }
+        let world = match request.world_upload_session_id.as_str() {
+            "" => None,
+            id => Some(self.transfers.take(&caller.user.id, id)?),
+        };
         if request.accept_eula {
             chosen.insert("eula".to_owned(), "true".to_owned());
         }
         let record = self.servers.create(config, chosen)?;
+        if import.is_some() || world.is_some() {
+            let (servers, home) = (self.servers.clone(), self.servers.home(&record.config.id));
+            let level = settings::text(&record.settings, "level").to_owned();
+            let placed = tokio::task::spawn_blocking(move || match (import, world) {
+                (Some(import), _) => import.place(&home),
+                (_, Some(world)) => servers.imports.world(&world, &home, &level),
+                _ => Ok(()),
+            });
+            if let Err(error) = placed.await.map_err(Error::internal)? {
+                self.servers.delete(&record.config.id).await?;
+                return Err(error);
+            }
+        }
         if request.start_immediately {
             self.servers.start(&record.config.id)?;
         }
@@ -181,8 +252,15 @@ impl Api {
         let caller = cx.caller()?;
         let old = self.servers.find(&request.id)?.config;
         check_volumes(caller, request.docker_overrides.as_ref(), old.docker_overrides.as_ref())?;
-        if !request.modpack_id.is_empty() {
-            return Err(Error::new(Code::Unimplemented, "modpacks cannot be used yet"));
+        let mut pack = None;
+        // Its web sends the one that it has with every change.
+        if !request.modpack_id.is_empty()
+            && (request.modpack_id != old.modpack_id
+                || (!request.modpack_version_id.is_empty() && request.modpack_version_id != old.modpack_version_id))
+        {
+            let packs = &self.servers.packs;
+            let version = packs.choose(&request.modpack_id, &request.modpack_version_id).await.map_err(outside)?;
+            pack = Some((request.modpack_id.clone(), version.id));
         }
         let loader = match request.mod_loader() {
             ModLoader::Unspecified => old.mod_loader(),
@@ -201,6 +279,13 @@ impl Api {
             // The version of a loader is not one of another.
             if loader != config.mod_loader() || version != config.mc_version {
                 record.settings.remove("loaderVersion");
+            }
+            if let Some((id, version)) = pack {
+                config.modpack_id = id;
+                config.modpack_version_id = version;
+                config.modpack_update_version_id.clear();
+                config.modpack_update_version_name.clear();
+                config.modpack_update_file_date = None;
             }
             config.set_mod_loader(loader);
             config.mc_version = version;
@@ -293,6 +378,109 @@ impl Api {
         }
     }
 
+    async fn analyze_import(
+        self: Arc<Self>,
+        cx: Context,
+        request: AnalyzeServerImportRequest,
+    ) -> Result<AnalyzeServerImportResponse> {
+        let owner = cx.caller()?.user.id.clone();
+        let received = self.transfers.take(&owner, &request.upload_session_id)?;
+        let servers = self.servers.clone();
+        let (import_id, found) = slowly(move || servers.imports.analyze(&owner, &received)).await?;
+        Ok(AnalyzeServerImportResponse {
+            import_id,
+            name: found.name,
+            mod_loader: found.loader as i32,
+            loader_version: found.loader_version,
+            mc_version: found.mc_version,
+            has_world: found.has_world,
+            mod_count: found.mods as i32,
+            plugin_count: found.plugins as i32,
+            file_count: found.files as i32,
+            max_players: found.max_players,
+            warnings: found.warnings,
+        })
+    }
+
+    async fn discard_import(
+        self: Arc<Self>,
+        cx: Context,
+        request: DiscardServerImportRequest,
+    ) -> Result<DiscardServerImportResponse> {
+        let import = self.servers.imports.take(&cx.caller()?.user.id, &request.import_id)?;
+        slowly(move || {
+            drop(import);
+            Ok(DiscardServerImportResponse {})
+        })
+        .await
+    }
+
+    async fn dismiss_update(
+        self: Arc<Self>,
+        _: Context,
+        request: DismissModpackUpdateRequest,
+    ) -> Result<DismissModpackUpdateResponse> {
+        let (record, ()) = self.servers.edit(&request.id, |record| {
+            record.config.modpack_update_dismissed_id = request.version_id;
+            Ok(())
+        })?;
+        Ok(DismissModpackUpdateResponse { server: self.show(&record) })
+    }
+
+    async fn kept(self: Arc<Self>, _: Context, request: ListKeptSettingsRequest) -> Result<ListKeptSettingsResponse> {
+        self.servers.find(&request.server_id)?;
+        let kept = self.accounts.db.with(|tx| kept::list(tx, &request.server_id))?;
+        Ok(ListKeptSettingsResponse { settings: kept.into_iter().map(written).collect() })
+    }
+
+    async fn keep(self: Arc<Self>, _: Context, request: KeepSettingRequest) -> Result<KeepSettingResponse> {
+        self.servers.find(&request.server_id)?;
+        let files = self.servers.files(&request.server_id)?;
+        let own = request.setting.ok_or_else(|| wrong("choose a setting"))?;
+        let own = Kept { file: own.file, key: own.key, value: own.value };
+        if !kept::is_settings(&own.file) || own.value.len() > 64 << 10 {
+            return Err(wrong("that cannot be kept"));
+        }
+        slowly(move || {
+            let (_, problems) = kept::apply(&files, std::slice::from_ref(&own));
+            match problems.first() {
+                Some(problem) => Err(wrong(problem)),
+                None => self.accounts.db.with(|tx| kept::keep(tx, &request.server_id, &own)),
+            }
+        })
+        .await?;
+        Ok(KeepSettingResponse {})
+    }
+
+    async fn forget(self: Arc<Self>, _: Context, request: ForgetSettingRequest) -> Result<ForgetSettingResponse> {
+        self.accounts.db.with(|tx| kept::forget(tx, &request.server_id, &request.file, &request.key))?;
+        Ok(ForgetSettingResponse {})
+    }
+
+    async fn settings_files(
+        self: Arc<Self>,
+        _: Context,
+        request: ListSettingsFilesRequest,
+    ) -> Result<ListSettingsFilesResponse> {
+        self.servers.find(&request.server_id)?;
+        let files = self.servers.files(&request.server_id)?;
+        Ok(ListSettingsFilesResponse { files: slowly(move || Ok(kept::find(&files))).await? })
+    }
+
+    async fn file_settings(
+        self: Arc<Self>,
+        _: Context,
+        request: ListFileSettingsRequest,
+    ) -> Result<ListFileSettingsResponse> {
+        self.servers.find(&request.server_id)?;
+        let files = self.servers.files(&request.server_id)?;
+        if !kept::is_settings(&request.file) {
+            return Err(wrong("that is not a file of settings"));
+        }
+        let found = slowly(move || kept::values(&files, &request.file).map_err(super::files::explain)).await?;
+        Ok(ListFileSettingsResponse { settings: found.into_iter().map(written).collect() })
+    }
+
     fn categories(&self, caller: &Caller, record: &Record) -> Vec<PropertyCategory> {
         let id = &record.config.id;
         let file = self.servers.files(id).and_then(|files| {
@@ -300,7 +488,12 @@ impl Api {
         });
         let file = file.map(|raw| String::from_utf8_lossy(&raw).into_owned()).unwrap_or_default();
         let passwords = caller.access.allows(ResourceType::ServerProperties, ActionType::Update, id);
-        settings::categories(&record.settings, &file, passwords)
+        let mut all = settings::categories(&record.settings, &file, passwords);
+        // That one belongs to the panel.
+        for category in &mut all {
+            category.properties.retain(|property| property.key != settings::KEY);
+        }
+        all
     }
 
     async fn settings(
@@ -318,8 +511,11 @@ impl Api {
         request: UpdateServerPropertiesRequest,
     ) -> Result<UpdateServerPropertiesResponse> {
         let caller = cx.caller()?;
-        let (record, ()) =
-            self.servers.edit(&request.server_id, |record| settings::update(&mut record.settings, request.updates))?;
+        let (record, ()) = self.servers.edit(&request.server_id, |record| {
+            settings::update(&mut record.settings, request.updates)?;
+            record.settings.remove(settings::KEY);
+            Ok(())
+        })?;
         Ok(UpdateServerPropertiesResponse { categories: self.categories(caller, &record) })
     }
 

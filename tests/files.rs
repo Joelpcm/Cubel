@@ -3,7 +3,7 @@
 mod common;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use common::Panel;
+use common::{Panel, put, upload};
 use cubel::proto::{ModLoader, Server};
 use serde_json::{Value, json};
 use std::{collections::HashMap, io::Write, time::Duration};
@@ -11,18 +11,6 @@ use std::{collections::HashMap, io::Write, time::Duration};
 fn server(panel: &Panel, port: i32, loader: ModLoader) -> String {
     let config = Server { name: "a".into(), port, mod_loader: loader as i32, ..Default::default() };
     panel.servers.create(config, HashMap::new()).unwrap().config.id
-}
-
-async fn put(panel: &Panel, token: &str, id: &str, offset: usize, body: Vec<u8>) -> u16 {
-    let request = reqwest::Client::new().put(format!("{}/api/v1/upload/{id}", panel.url)).bearer_auth(token);
-    request.header("x-upload-offset", offset).body(body).send().await.unwrap().status().as_u16()
-}
-
-async fn upload(panel: &Panel, token: &str, name: &str, content: &[u8]) -> String {
-    let body = json!({ "filename": name, "totalSize": content.len() });
-    let id = panel.ok(token, "UploadService/InitUpload", body).await["sessionId"].as_str().unwrap().to_owned();
-    assert_eq!(put(panel, token, &id, 0, content.to_vec()).await, 200);
-    id
 }
 
 #[tokio::test]

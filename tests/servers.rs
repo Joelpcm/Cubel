@@ -2,65 +2,21 @@
 
 mod common;
 
-use axum::{Json, Router, routing::get};
-use common::Panel;
+use common::{Panel, create, mojang, wait};
 use cubel::proto::{
     AuthMessage, CommandMessage, SubscribeMessage, WebSocketClientMessage, WebSocketServerMessage, WsMessageType,
     web_socket_client_message::Payload as Ask, web_socket_server_message::Payload as Say,
 };
 use futures_util::{SinkExt, StreamExt};
 use prost::Message as _;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest};
-
-/// A Mojang with one version, whose server is the word `game`.
-async fn mojang() -> String {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let version = |id: &str| json!({ "id": id, "type": "release", "releaseTime": "", "url": format!("{url}/{id}") });
-    let manifest = json!({ "latest": { "release": "1.21.4" }, "versions": [version("1.21.4"), version("1.0")] });
-    let sha1 = "cda051c901386f0e24914b0eeb92ef4e380c159d";
-    let detail = |sha1: &str| {
-        json!({ "javaVersion": { "majorVersion": 16 },
-            "downloads": { "server": { "url": format!("{url}/jar"), "sha1": sha1 } } })
-    };
-    let (good, bad) = (detail(sha1), detail("00"));
-    let router = Router::new()
-        .route("/", get(|| async { Json(manifest) }))
-        .route("/1.21.4", get(|| async { Json(good) }))
-        .route("/1.0", get(|| async { Json(bad) }))
-        .route("/jar", get(|| async { "game" }));
-    listener.set_nonblocking(true).unwrap();
-    let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    url
-}
 
 async fn panel() -> (Panel, String) {
     let panel = Panel::with(Default::default(), &mojang().await).await;
     let admin = panel.admin().await;
     (panel, admin)
-}
-
-async fn create(panel: &Panel, token: &str, more: Value) -> String {
-    let mut body = json!({ "name": "Survival", "mcVersion": "1.21.4", "acceptEula": true });
-    body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
-    let answer = panel.ok(token, "ServerService/CreateServer", body).await;
-    answer["server"]["id"].as_str().unwrap().to_owned()
-}
-
-async fn wait(panel: &Panel, token: &str, id: &str, status: &str) -> Value {
-    let status = format!("SERVER_STATUS_{status}");
-    for _ in 0..200 {
-        let server = panel.ok(token, "ServerService/GetServer", json!({ "id": id })).await["server"].clone();
-        if server["status"] == status {
-            return server;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let logs = panel.ok(token, "ServerService/GetServerLogs", json!({ "id": id })).await;
-    panic!("it never was {status}: {logs:#}");
 }
 
 #[tokio::test]
@@ -244,6 +200,7 @@ async fn the_panel_takes_up_the_servers_that_went_on() {
         panel.accounts.clone(),
         panel.engine.clone(),
         installer.unwrap(),
+        panel.servers.packs.clone(),
         panel.folder.path().join("servers"),
     );
     again.resume().await.unwrap();

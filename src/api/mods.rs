@@ -3,21 +3,31 @@
 use super::files::explain;
 use crate::{
     accounts::{Accounts, time},
+    catalog::{Remote, Search},
     connect::{Code, Context, Error, Result, Service},
-    crypto, jar,
+    crypto,
+    install::{OWN, Sum},
+    jar,
     meta::LOADERS,
+    packs::outside,
     proto::*,
     rooted::{Rooted, join},
     rpc::mod_service as call,
     servers::Servers,
-    transfers::{Transfers, place},
+    transfers::{Transfers, place, plain_name},
 };
 use axum::Router;
 use parking_lot::Mutex;
-use std::{collections::HashMap, io, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    io,
+    sync::Arc,
+};
 
 /// What the name of a jar that the loader must not see ends with.
 const OFF: &str = ".disabled";
+const PAGE: usize = 20;
+const MOST_NEEDED: usize = 50;
 
 /// Reading a jar is slow and they hardly change: by server, name, size and date.
 type Known = HashMap<(String, String, u64, i64), jar::About>;
@@ -34,6 +44,8 @@ pub fn router(accounts: &Arc<Accounts>, servers: &Arc<Servers>, transfers: &Arc<
         .method(call::ListMods, Mods::list)
         .method(call::GetMod, Mods::get)
         .method(call::ImportUploadedMod, Mods::import)
+        .method(call::InstallMod, Mods::install)
+        .method(call::SearchMods, Mods::search)
         .method(call::UpdateMod, Mods::update)
         .method(call::DeleteMod, Mods::delete)
         .router()
@@ -143,23 +155,92 @@ impl Mods {
         let added = self.with(&request.server_id, move |files, folder, mods| {
             let about = std::fs::File::open(&received.path).ok().and_then(|jar| jar::about(io::BufReader::new(jar)));
             place(&received.path, files, &join(folder, &received.name))?;
-            // The one that was turned off with that name, if any.
-            let _ = files.remove(&join(folder, &format!("{}{OFF}", received.name)));
-            // Two versions of a mod do not let the server start.
-            let about = about.unwrap_or_default();
-            let old = mods.iter().filter(|own| {
-                own.enabled && own.file_name != received.name && !about.id.is_empty() && own.mod_id == about.id
-            });
-            let mut superseded = Vec::new();
-            for old in old {
-                turn(files, folder, &old.file_name, false)?;
-                superseded.push(old.file_name.clone());
-            }
-            Ok(superseded)
+            supersede(files, folder, mods, &received.name, &about.unwrap_or_default().id)
         });
         let superseded = added.await?;
         let own = self.one(&request.server_id, id).await?;
         Ok(ImportUploadedModResponse { r#mod: Some(own), message: "mod added".into(), superseded })
+    }
+
+    async fn search(self: Arc<Self>, _: Context, request: SearchModsRequest) -> Result<SearchModsResponse> {
+        let config = self.servers.find(&request.server_id)?.config;
+        let search = Search {
+            query: &request.query,
+            mc_version: &config.mc_version,
+            offset: (request.page.max(1) as usize - 1).saturating_mul(PAGE),
+            limit: PAGE,
+            ..Default::default()
+        };
+        let catalog = &self.servers.packs.catalog;
+        let (mods, total) = catalog.mods(config.mod_loader(), search).await.map_err(outside)?;
+        Ok(SearchModsResponse { mods, total })
+    }
+
+    /// Install a mod of Modrinth with those that it needs and are not there.
+    async fn install(self: Arc<Self>, _: Context, request: InstallModRequest) -> Result<InstallModResponse> {
+        let config = self.servers.find(&request.server_id)?.config;
+        let (folder, loader) = (folder_of(&config)?, config.mod_loader());
+        let files = self.servers.files(&request.server_id)?;
+        let catalog = &self.servers.packs.catalog;
+        let mut wanted = VecDeque::from([request.mod_id.clone()]);
+        let mut seen = HashSet::new();
+        let mut chosen: Vec<(String, Remote)> = Vec::new();
+        while let Some(id) = wanted.pop_front() {
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            if seen.len() > MOST_NEEDED {
+                return Err(Error::new(Code::FailedPrecondition, "it needs too many other mods"));
+            }
+            let version = if chosen.is_empty() && !request.version_id.is_empty() {
+                Some(catalog.version("modrinth", "", &id, &request.version_id).await.map_err(outside)?)
+            } else {
+                catalog.newest_mod(&id, &config.mc_version, loader).await.map_err(outside)?
+            };
+            let file = version.as_ref().and_then(|version| version.file.clone());
+            let (Some(version), Some(file)) = (version, file) else {
+                let what = if chosen.is_empty() { "it".to_owned() } else { format!("{id}, which it needs,") };
+                let message = format!("{what} has no version for Minecraft {} and this loader", config.mc_version);
+                return Err(Error::new(Code::FailedPrecondition, message));
+            };
+            plain_name(&file.name)?;
+            wanted.extend(version.needs);
+            seen.insert(version.project);
+            chosen.push((id, file));
+        }
+        let mut answer = InstallModResponse::default();
+        for (index, (_, file)) in chosen.iter().enumerate() {
+            let path = join(folder, &file.name);
+            // First next to it, to know what it is before the loader sees it.
+            let coming = format!("{OWN}/coming.{}.jar", crypto::new_id());
+            let sum = Some(Sum::Sha1(&file.sha1));
+            let done = self.servers.installer.download(&file.url, sum, &files, &coming, &|_| {}).await;
+            done.map_err(outside)?;
+            let (name, first) = (file.name.clone(), index == 0);
+            let placed = self.with(&request.server_id, move |files, folder, mods| {
+                let about = files.reader(&coming).ok().and_then(|jar| jar::about(io::BufReader::new(jar)));
+                let about = about.unwrap_or_default();
+                // What it needs may be there already, in the version that somebody chose.
+                if !first && mods.iter().any(|own| own.enabled && !about.id.is_empty() && own.mod_id == about.id) {
+                    files.remove(&coming).map_err(explain)?;
+                    return Ok(None);
+                }
+                files.create_folder(folder).map_err(explain)?;
+                let _ = files.remove(&path);
+                files.rename(&coming, &path).map_err(explain)?;
+                supersede(files, folder, mods, &name, &about.id).map(Some)
+            });
+            if let Some(superseded) = placed.await? {
+                answer.superseded.extend(superseded);
+                if !first {
+                    answer.dependencies.push(file.name.clone());
+                }
+            }
+        }
+        if let Some((_, file)) = chosen.first() {
+            answer.r#mod = Some(self.one(&request.server_id, id_of(&file.name)).await?);
+        }
+        Ok(answer)
     }
 
     async fn update(self: Arc<Self>, _: Context, request: UpdateModRequest) -> Result<UpdateModResponse> {
@@ -183,6 +264,19 @@ impl Mods {
         removed.await?;
         Ok(DeleteModResponse { message: "mod deleted".into() })
     }
+}
+
+/// Turn off the other versions of a mod: with two the server does not start.
+fn supersede(files: &Rooted, folder: &str, mods: &[Mod], name: &str, id: &str) -> Result<Vec<String>> {
+    // The one that was turned off with that name, if any.
+    let _ = files.remove(&join(folder, &format!("{name}{OFF}")));
+    let old = mods.iter().filter(|own| own.enabled && own.file_name != name && !id.is_empty() && own.mod_id == id);
+    let mut superseded = Vec::new();
+    for old in old {
+        turn(files, folder, &old.file_name, false)?;
+        superseded.push(old.file_name.clone());
+    }
+    Ok(superseded)
 }
 
 fn turn(files: &Rooted, folder: &str, name: &str, on: bool) -> Result<()> {

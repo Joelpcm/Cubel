@@ -126,7 +126,7 @@ async fn groups_of_the_provider_give_roles() {
         required: Some(("email".into(), vec!["ana@example.com".into()])),
         ..Default::default()
     };
-    let panel = Panel::build(config::Accounts::default(), Some(oidc), "http://127.0.0.1:1").await;
+    let panel = Panel::build(config::Accounts::default(), Some(oidc), "http://127.0.0.1:1", "http://127.0.0.1:1").await;
     let admin = panel.admin().await;
     let passwords_off = json!({ "localAuthEnabled": false });
     assert_eq!(panel.no(&admin, "AuthService/UpdateAuthSettings", passwords_off.clone()).await, "failed_precondition");

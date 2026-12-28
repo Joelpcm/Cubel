@@ -3,6 +3,7 @@
 mod auth;
 mod files;
 mod minecraft;
+mod modpacks;
 mod mods;
 mod roles;
 mod servers;
@@ -19,7 +20,8 @@ pub fn router(accounts: &Arc<Accounts>, servers: &Arc<Servers>, transfers: &Arc<
         users::router(accounts),
         roles::router(accounts),
         minecraft::router(accounts, servers),
-        servers::router(accounts, servers),
+        servers::router(accounts, servers, transfers),
+        modpacks::router(accounts, servers, transfers),
         files::router(accounts, servers, transfers),
         mods::router(accounts, servers, transfers),
     ]);

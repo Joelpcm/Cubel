@@ -18,7 +18,7 @@ use std::{io::Write, path::Path, sync::Arc, time::Duration};
 pub type Progress<'a> = &'a (dyn Fn(String) + Send + Sync);
 
 /// The panel's own things in the folder of a server.
-const OWN: &str = ".cubel";
+pub const OWN: &str = ".cubel";
 const JAR: &str = "server.jar";
 /// Installers download and rebuild the game: they need room.
 const INSTALLER_MB: u32 = 2048;

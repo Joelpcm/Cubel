@@ -1,6 +1,6 @@
 # Rewriting the backend in Rust
 
-Status: phase 1 done, phase 2 done except OIDC, on `feat/rust-backend`. The Go backend stays in the
+Status: phases 1 to 6 done, on `feat/rust-backend`. The Go backend stays in the
 repository, and keeps being the one that is released, until the Rust one does
 everything it does.
 
@@ -106,18 +106,34 @@ Phase 12 is the first point where the Rust version can be released.
 - Loaders without a trustworthy source of files (Spigot and CraftBukkit builds of
   others) or abandoned (Magma, CatServer...) are shown as not installable. `Custom`
   runs any jar that the owner uploads.
+- Downloads and uploads are plain requests, not calls of the API: they carry files
+  of any size, and an upload that is cut goes on from where it was.
+- Installing a mod or two versions of the same one turns the old one off instead of
+  deleting it.
+- Modpacks have no index: each search asks Modrinth or CurseForge. The key of
+  CurseForge belongs to the panel, and no server shows it. When the author of a mod
+  does not let other programs download it, the panel says which one and where from.
+- A pack remembers the sum of each file that it left. In an update, what the owner
+  changed or deleted stays, unless the pack itself changed that file; then the
+  values that the owner changed are written again in the new one. Their world and
+  `server.properties` are never replaced.
+- Files of a `.mrpack` only come from the hosts that its format allows.
+- Mods only for players are left out by what the pack, the jar and Modrinth say.
+- An imported server keeps its `server.properties`. One that ran a loader which Cubel
+  does not install goes on with its own jar.
 
 ## Checked for real
 
 `cargo test --test podman -- --ignored --nocapture` installs, starts, commands and
 stops real servers. On 2026-12-28 these passed: Vanilla 1.21.11 and 1.8.9; Paper,
 Folia, Purpur and Fabric 1.21.11; Quilt, NeoForge and Forge 1.21.1; NeoForge and
-Forge 1.20.1; Forge 1.12.2.
+Forge 1.20.1; Forge 1.12.2; and the modpack Cobblemon for Fabric. CurseForge is only
+tested against a fake one, because a key is needed.
 
 ## Pending
 
 - Who owns a task or a module (`Accounts::admit` refuses them until phases 7 and 10).
 - Settings that are kept but do nothing yet: icon, operators, white list, commands
-  on events, pause and stop when empty, proxy, Doctor, modpacks.
+  on events, pause and stop when empty, proxy, Doctor.
 - Lists of versions of each loader, to choose instead of typing.
 - Hybrids with a published source: Arclight, Mohist, Youer, Banner, Ketting.

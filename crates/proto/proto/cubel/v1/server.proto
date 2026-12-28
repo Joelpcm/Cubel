@@ -85,6 +85,20 @@ service ServerService {
       object_id_field: "id"
     };
   }
+  // Look at what an uploaded server has before importing it
+  rpc AnalyzeServerImport(AnalyzeServerImportRequest) returns (AnalyzeServerImportResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_SERVERS
+      action: ACTION_TYPE_CREATE
+    };
+  }
+  // Delete an uploaded server that will not be imported
+  rpc DiscardServerImport(DiscardServerImportRequest) returns (DiscardServerImportResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_SERVERS
+      action: ACTION_TYPE_CREATE
+    };
+  }
   // Remove server and data
   rpc DeleteServer(DeleteServerRequest) returns (DeleteServerResponse) {
     option (cubel.options.v1.perm) = {
@@ -320,6 +334,7 @@ message CreateServerRequest {
   DockerOverrides docker_overrides = 18;
   string world_upload_session_id = 21; // Uploaded world zip to import at create
   bool accept_eula = 22; // https://aka.ms/MinecraftEULA
+  string import_id = 23; // What AnalyzeServerImport gave, to begin with its files
 }
 
 // Created server instance
@@ -367,6 +382,35 @@ message UploadServerIconRequest {
 message UploadServerIconResponse {
   string favicon = 1;
 }
+
+// Archive with a whole server
+message AnalyzeServerImportRequest {
+  string upload_session_id = 1;
+}
+
+// What an uploaded server has
+message AnalyzeServerImportResponse {
+  string import_id = 1;
+  string name = 2;
+  ModLoader mod_loader = 3;
+  string loader_version = 4;
+  // Empty if it could not be found out
+  string mc_version = 5;
+  bool has_world = 6;
+  int32 mod_count = 7;
+  int32 plugin_count = 8;
+  int32 file_count = 9;
+  int32 max_players = 10;
+  repeated string warnings = 11;
+}
+
+// Import to forget
+message DiscardServerImportRequest {
+  string import_id = 1;
+}
+
+// Empty discard response
+message DiscardServerImportResponse {}
 
 // Advertised modpack version to ignore
 message DismissModpackUpdateRequest {

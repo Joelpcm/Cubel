@@ -3,11 +3,15 @@
 use crate::{
     Timestamp,
     accounts::{Accounts, time},
+    catalog::Version,
     connect::{Code, Error, Result},
     crypto,
     db::{self, now},
     engine::{Engine, HOME, Line, Mount, Port, Spec, Usage},
-    install::{Installed, Installer, Launch, Wanted, java_image, job_name},
+    imports::Imports,
+    install::{Installed, Installer, Launch, Progress, Wanted, java_image, job_name},
+    kept,
+    packs::{self, Packs},
     ping,
     proto::{LogEntry, ModuleProtocol, Server, ServerStatus as Status},
     rooted::Rooted,
@@ -41,6 +45,7 @@ pub struct Record {
     pub config: Server,
     pub settings: Settings,
     pub installed: Option<Installed>,
+    pub pack: Option<packs::Installed>,
 }
 
 /// What happens in a server while the panel runs.
@@ -76,6 +81,8 @@ pub struct Servers {
     accounts: Arc<Accounts>,
     engine: Arc<dyn Engine>,
     pub installer: Installer,
+    pub packs: Arc<Packs>,
+    pub imports: Imports,
     folder: PathBuf,
     live: Mutex<HashMap<String, Arc<Live>>>,
 }
@@ -92,42 +99,48 @@ fn not_now(what: impl Into<String>) -> Error {
     Error::new(Code::FailedPrecondition, what)
 }
 
-fn read(row: &rusqlite::Row) -> rusqlite::Result<(String, String, Option<String>)> {
-    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+type Row = (String, String, Option<String>, Option<String>);
+
+fn read(row: &rusqlite::Row) -> rusqlite::Result<Row> {
+    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
 }
 
-fn parse((config, settings, installed): (String, String, Option<String>)) -> Result<Record> {
+fn parse((config, settings, installed, pack): Row) -> Result<Record> {
     let failed = |error: serde_json::Error| Error::internal(format!("a server cannot be read: {error}"));
     Ok(Record {
         config: serde_json::from_str(&config).map_err(failed)?,
         settings: serde_json::from_str(&settings).map_err(failed)?,
         installed: installed.map(|raw| serde_json::from_str(&raw)).transpose().map_err(failed)?,
+        pack: pack.map(|raw| serde_json::from_str(&raw)).transpose().map_err(failed)?,
     })
 }
 
 pub fn list(tx: &Transaction) -> Result<Vec<Record>> {
     let rows: Vec<_> = tx
-        .prepare("SELECT config, settings, installed FROM servers ORDER BY rowid")?
+        .prepare("SELECT config, settings, installed, pack FROM servers ORDER BY rowid")?
         .query_map([], read)?
         .collect::<rusqlite::Result<_>>()?;
     rows.into_iter().map(parse).collect()
 }
 
 pub fn find(tx: &Transaction, id: &str) -> Result<Record> {
-    let row = tx.query_row("SELECT config, settings, installed FROM servers WHERE id = ?1", [id], read).optional()?;
+    let row =
+        tx.query_row("SELECT config, settings, installed, pack FROM servers WHERE id = ?1", [id], read).optional()?;
     row.map(parse).transpose()?.ok_or_else(|| Error::new(Code::NotFound, "there is no such server"))
 }
 
 pub fn save(tx: &Transaction, record: &Record) -> Result<()> {
     let json = |raw: serde_json::Result<String>| raw.map_err(Error::internal);
     tx.execute(
-        "INSERT INTO servers VALUES (?1, ?2, ?3, ?4) ON CONFLICT (id) DO UPDATE SET
-         config = excluded.config, settings = excluded.settings, installed = excluded.installed",
+        "INSERT INTO servers (id, config, settings, installed, pack) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (id) DO UPDATE SET config = excluded.config, settings = excluded.settings,
+         installed = excluded.installed, pack = excluded.pack",
         params![
             record.config.id,
             json(serde_json::to_string(&record.config))?,
             json(serde_json::to_string(&record.settings))?,
             record.installed.as_ref().map(|installed| json(serde_json::to_string(installed))).transpose()?,
+            record.pack.as_ref().map(|pack| json(serde_json::to_string(pack))).transpose()?,
         ],
     )?;
     Ok(())
@@ -257,11 +270,26 @@ fn fingerprint(record: &Record) -> String {
     config.detached = false;
     config.last_started = None;
     config.updated_at = None;
+    config.modpack_update_version_id.clear();
+    config.modpack_update_version_name.clear();
+    config.modpack_update_file_date = None;
+    config.modpack_update_dismissed_id.clear();
     let settings: Vec<_> = record.settings.iter().collect();
     // Variables come in no order.
     let mut variables: Vec<_> = config.docker_overrides.iter_mut().flat_map(|own| own.environment.drain()).collect();
     variables.sort();
     crypto::sha256_hex(format!("{config:?}{settings:?}{variables:?}"))
+}
+
+/// The newest version of a pack that somebody with this one would want.
+fn newer<'a>(all: &'a [Version], current: &str) -> Option<&'a Version> {
+    let own = all.iter().find(|version| version.id == current)?;
+    let mut wanted = all.iter().filter(|version| {
+        // Who uses a finished one does not want a beta, nor to change the loader.
+        version.kind as i32 <= own.kind as i32
+            && (own.loaders.is_empty() || version.loaders.iter().any(|loader| own.loaders.contains(loader)))
+    });
+    wanted.next().filter(|new| new.date.map(|at| at.seconds) > own.date.map(|at| at.seconds))
 }
 
 fn level(line: &str) -> &'static str {
@@ -335,8 +363,15 @@ const UP: &[Status] = &[Status::Starting, Status::Running, Status::Unhealthy];
 const DOWN: &[Status] = &[Status::Stopped, Status::Error];
 
 impl Servers {
-    pub fn new(accounts: Arc<Accounts>, engine: Arc<dyn Engine>, installer: Installer, folder: PathBuf) -> Arc<Self> {
-        Arc::new(Self { accounts, engine, installer, folder, live: Mutex::default() })
+    pub fn new(
+        accounts: Arc<Accounts>,
+        engine: Arc<dyn Engine>,
+        installer: Installer,
+        packs: Arc<Packs>,
+        folder: PathBuf,
+    ) -> Arc<Self> {
+        let imports = Imports::new(folder.join(".imports"));
+        Arc::new(Self { accounts, engine, installer, packs, imports, folder, live: Mutex::default() })
     }
 
     pub fn home(&self, id: &str) -> PathBuf {
@@ -378,8 +413,9 @@ impl Servers {
         let kept = self.accounts.db.with(|tx| {
             check(&mut config, &list(tx)?)?;
             let mut settings = defaults(tx)?;
+            settings.remove(settings::KEY);
             settings::update(&mut settings, updates)?;
-            let record = Record { config, settings, installed: None };
+            let record = Record { config, settings, installed: None, pack: None };
             save(tx, &record)?;
             Ok(record)
         });
@@ -501,6 +537,7 @@ impl Servers {
         std::fs::create_dir_all(&home)?;
         let folder = Rooted::open(&home)?;
         let progress = |line: String| live.say("info", line);
+        self.prepare_pack(&mut record, &home, &progress).await?;
         let wanted = Wanted {
             id: id.into(),
             loader: record.config.mod_loader(),
@@ -546,6 +583,73 @@ impl Servers {
             // Somebody stopped it meanwhile.
             self.engine.remove(&container(id)).await
         }
+    }
+
+    /// Install the modpack that somebody chose, unless it is there already.
+    async fn prepare_pack(&self, record: &mut Record, home: &Path, progress: Progress<'_>) -> anyhow::Result<()> {
+        let (id, version) = (record.config.modpack_id.clone(), record.config.modpack_version_id.clone());
+        let there = record.pack.as_ref().is_some_and(|had| had.id == id && had.version == version);
+        if id.is_empty() || (there && !flag(&record.settings, "forceProvision")) {
+            return Ok(());
+        }
+        let kept = self.accounts.db.with(|tx| kept::list(tx, &record.config.id))?;
+        let job = packs::Job {
+            installer: &self.installer,
+            home,
+            settings: &record.settings,
+            id: &id,
+            version: &version,
+            had: record.pack.as_ref(),
+            kept: &kept,
+            progress,
+        };
+        let (contents, pack) = self.packs.install(job).await?;
+        *record = self.accounts.db.with(|tx| {
+            let mut kept = find(tx, &record.config.id)?;
+            kept.config.set_mod_loader(contents.loader);
+            kept.config.mc_version = contents.mc_version;
+            match contents.loader_version {
+                version if version.is_empty() => kept.settings.remove("loaderVersion"),
+                version => kept.settings.insert("loaderVersion".into(), version),
+            };
+            kept.pack = Some(pack);
+            save(tx, &kept)?;
+            Ok::<_, Error>(kept)
+        })?;
+        Ok(())
+    }
+
+    /// Look for newer versions of the modpacks of the servers.
+    pub async fn look_for_updates(&self) -> anyhow::Result<()> {
+        let mut known: HashMap<String, Vec<Version>> = HashMap::new();
+        for record in self.list()? {
+            let config = &record.config;
+            if config.modpack_id.is_empty() || config.modpack_id.starts_with("upload:") {
+                continue;
+            }
+            if !known.contains_key(&config.modpack_id) {
+                match self.packs.versions(&config.modpack_id).await {
+                    Ok(all) => known.insert(config.modpack_id.clone(), all),
+                    Err(error) => {
+                        tracing::warn!("updates of {}: {error:#}", config.modpack_id);
+                        continue;
+                    }
+                };
+            }
+            let new = newer(&known[&config.modpack_id], &config.modpack_version_id);
+            let id = new.map(|new| new.id.clone()).unwrap_or_default();
+            if id == config.modpack_update_version_id {
+                continue;
+            }
+            self.accounts.db.with(|tx| {
+                let mut kept = find(tx, &config.id)?;
+                kept.config.modpack_update_version_id = id;
+                kept.config.modpack_update_version_name = new.map(|new| new.name.clone()).unwrap_or_default();
+                kept.config.modpack_update_file_date = new.and_then(|new| new.date);
+                save(tx, &kept)
+            })?;
+        }
+        Ok(())
     }
 
     fn spec(&self, record: &Record, installed: &Installed) -> Spec {
@@ -852,7 +956,7 @@ mod tests {
     }
 
     fn record(config: Server) -> Record {
-        Record { config, settings: Settings::new(), installed: None }
+        Record { config, settings: Settings::new(), installed: None, pack: None }
     }
 
     #[test]

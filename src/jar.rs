@@ -46,6 +46,28 @@ pub fn about(jar: impl Read + Seek) -> Option<About> {
     Some(about)
 }
 
+/// The version of Minecraft that the jar of a server carries.
+pub fn game(jar: impl Read + Seek) -> Option<String> {
+    let mut raw = String::new();
+    ZipArchive::new(jar).ok()?.by_name("version.json").ok()?.take(MOST).read_to_string(&mut raw).ok()?;
+    let own: Value = serde_json::from_str(&raw).ok()?;
+    Some(own["id"].as_str()?.to_owned())
+}
+
+/// Whether a mod says that it does nothing in a server.
+pub fn only_for_players(jar: impl Read + Seek) -> bool {
+    let Ok(mut zip) = ZipArchive::new(jar) else { return false };
+    let mut json = |name: &str| {
+        let mut out = String::new();
+        zip.by_name(name).ok()?.take(MOST).read_to_string(&mut out).ok()?;
+        serde_json::from_str::<Value>(&out.replace(['\n', '\r', '\t'], " ")).ok()
+    };
+    if let Some(own) = json("quilt.mod.json") {
+        return own["minecraft"]["environment"] == "client";
+    }
+    json("fabric.mod.json").is_some_and(|own| own["environment"] == "client")
+}
+
 fn word(value: &Value) -> String {
     value.as_str().unwrap_or_default().trim().to_owned()
 }

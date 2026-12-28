@@ -3,15 +3,17 @@
 //!
 //!     cargo test --test podman -- --ignored --nocapture
 //!
-//! `CUBEL_TEST` chooses some, such as `paper:1.21.11,forge:1.12.2`.
+//! `CUBEL_TEST` chooses some, such as `paper:1.21.11,modrinth:cobblemon-fabric`.
 
 use cubel::{
     accounts::Accounts,
+    catalog::Catalog,
     config,
     db::Db,
     engine::{self, Engine, Podman},
     install::Installer,
     meta::LOADERS,
+    packs::Packs,
     proto::{Server, ServerStatus as Status},
     servers::Servers,
     versions::Versions,
@@ -33,21 +35,23 @@ async fn real_servers_start_obey_and_stop() {
     let folder = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
     let accounts = Accounts::new(Db::in_memory().unwrap(), config::Accounts::default(), None, false).unwrap();
     let installer = Installer::new(podman.clone(), Arc::new(Versions::new().unwrap())).unwrap();
-    let servers = Servers::new(accounts, podman, installer, folder.path().into());
+    let packs = Packs::new(accounts.clone(), Catalog::new().unwrap(), folder.path().join("modpacks")).unwrap();
+    let servers = Servers::new(accounts, podman, installer, packs, folder.path().join("servers"));
     let chosen = std::env::var("CUBEL_TEST").unwrap_or(ALL.into());
     let mut failed = Vec::new();
     for one in chosen.split(',') {
         let began = Instant::now();
         let (name, version) = one.split_once(':').unwrap();
-        let loader = LOADERS.iter().find(|loader| loader.name == name).unwrap().loader;
-        let config = Server {
-            name: one.replace(':', " "),
-            mod_loader: loader as i32,
-            mc_version: version.into(),
-            port: 25999,
-            memory: 3072,
-            ..Default::default()
-        };
+        let mut config = Server { name: one.replace(':', " "), port: 25999, memory: 3072, ..Default::default() };
+        if name == "modrinth" {
+            let pack = servers.packs.find(one).await.unwrap();
+            let version = servers.packs.choose(&pack.id, "").await.unwrap();
+            println!("{} {}", pack.name, version.number);
+            config = Server { modpack_id: pack.id, modpack_version_id: version.id, memory: 5120, ..config };
+        } else {
+            config.set_mod_loader(LOADERS.iter().find(|loader| loader.name == name).unwrap().loader);
+            config.mc_version = version.into();
+        }
         let chosen = HashMap::from([
             ("eula".into(), "true".into()),
             ("levelType".into(), "flat".into()),

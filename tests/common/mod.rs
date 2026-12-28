@@ -1,13 +1,16 @@
 //! A whole panel to talk to as the web does.
 #![allow(dead_code)]
 
-use axum::Router;
+use axum::{Json, Router, routing::get};
 use cubel::{
     accounts::Accounts,
-    api, config,
+    api,
+    catalog::Catalog,
+    config,
     db::Db,
     engine::{Engine, Lines, Spec, State, Usage},
     install::Installer,
+    packs::Packs,
     servers::Servers,
     transfers::Transfers,
     versions::Versions,
@@ -135,15 +138,17 @@ impl Panel {
 
     pub async fn with(settings: config::Accounts, mojang: &str) -> Self {
         // Tests act as many visitors, each with the address they write.
-        Self::build(settings, None, mojang).await
+        Self::build(settings, None, mojang, "http://127.0.0.1:1").await
     }
 
-    pub async fn build(settings: config::Accounts, oidc: Option<config::Oidc>, mojang: &str) -> Self {
+    pub async fn build(settings: config::Accounts, oidc: Option<config::Oidc>, mojang: &str, catalog: &str) -> Self {
         let accounts = Accounts::new(Db::in_memory().unwrap(), settings, oidc, true).unwrap();
         let engine = Arc::new(Fake::default());
         let folder = tempfile::tempdir().unwrap();
         let installer = Installer::new(engine.clone(), Arc::new(Versions::at(mojang).unwrap())).unwrap();
-        let servers = Servers::new(accounts.clone(), engine.clone(), installer, folder.path().join("servers"));
+        let catalog = Catalog::at(&format!("{catalog}/modrinth"), &format!("{catalog}/curseforge")).unwrap();
+        let packs = Packs::new(accounts.clone(), catalog, folder.path().join("modpacks")).unwrap();
+        let servers = Servers::new(accounts.clone(), engine.clone(), installer, packs, folder.path().join("servers"));
         let transfers = Transfers::new(accounts.clone(), folder.path().join("transfers")).unwrap();
         let url = serve(api::router(&accounts, &servers, &transfers)).await;
         Self { url, accounts, engine, servers, folder }
@@ -196,4 +201,59 @@ impl Panel {
         let answer = self.ok(admin, "UserService/CreateUser", body).await;
         (self.login(name).await, answer["user"]["id"].as_str().unwrap().to_owned())
     }
+}
+
+/// A Mojang with one version, whose server is the word `game`.
+pub async fn mojang() -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let version = |id: &str| json!({ "id": id, "type": "release", "releaseTime": "", "url": format!("{url}/{id}") });
+    let manifest = json!({ "latest": { "release": "1.21.4" }, "versions": [version("1.21.4"), version("1.0")] });
+    let sha1 = "cda051c901386f0e24914b0eeb92ef4e380c159d";
+    let detail = |sha1: &str| {
+        json!({ "javaVersion": { "majorVersion": 16 },
+            "downloads": { "server": { "url": format!("{url}/jar"), "sha1": sha1 } } })
+    };
+    let (good, bad) = (detail(sha1), detail("00"));
+    let router = Router::new()
+        .route("/", get(|| async { Json(manifest) }))
+        .route("/1.21.4", get(|| async { Json(good) }))
+        .route("/1.0", get(|| async { Json(bad) }))
+        .route("/jar", get(|| async { "game" }));
+    listener.set_nonblocking(true).unwrap();
+    let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    url
+}
+
+pub async fn create(panel: &Panel, token: &str, more: Value) -> String {
+    let mut body = json!({ "name": "Survival", "mcVersion": "1.21.4", "acceptEula": true });
+    body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    let answer = panel.ok(token, "ServerService/CreateServer", body).await;
+    answer["server"]["id"].as_str().unwrap().to_owned()
+}
+
+pub async fn wait(panel: &Panel, token: &str, id: &str, status: &str) -> Value {
+    let status = format!("SERVER_STATUS_{status}");
+    for _ in 0..200 {
+        let server = panel.ok(token, "ServerService/GetServer", json!({ "id": id })).await["server"].clone();
+        if server["status"] == status {
+            return server;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let logs = panel.ok(token, "ServerService/GetServerLogs", json!({ "id": id })).await;
+    panic!("it never was {status}: {logs:#}");
+}
+
+pub async fn put(panel: &Panel, token: &str, id: &str, offset: usize, body: Vec<u8>) -> u16 {
+    let request = reqwest::Client::new().put(format!("{}/api/v1/upload/{id}", panel.url)).bearer_auth(token);
+    request.header("x-upload-offset", offset).body(body).send().await.unwrap().status().as_u16()
+}
+
+pub async fn upload(panel: &Panel, token: &str, name: &str, content: &[u8]) -> String {
+    let body = json!({ "filename": name, "totalSize": content.len() });
+    let id = panel.ok(token, "UploadService/InitUpload", body).await["sessionId"].as_str().unwrap().to_owned();
+    assert_eq!(put(panel, token, &id, 0, content.to_vec()).await, 200);
+    id
 }

@@ -6,13 +6,19 @@ use crate::{
     meta::{CATEGORIES, Kind, SETTINGS, Setting},
     proto::{PropertyCategory, Server, ServerProperty},
 };
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    path::{Component, Path},
+};
 
 /// Those that somebody chose. The rest keep what the game or the panel says.
 pub type Settings = BTreeMap<String, String>;
 
 /// Where the game listens inside its container.
 pub const GAME_PORT: u16 = 25565;
+
+/// It belongs to the panel, not to each server.
+pub const KEY: &str = "cfApiKey";
 
 const TOO_LONG: usize = 64 << 10;
 
@@ -113,6 +119,21 @@ fn pair(line: &str) -> Option<(&str, &str)> {
 fn in_file(file: &str, prop: &str) -> Option<String> {
     let mut values = file.lines().filter_map(pair).filter(|(key, _)| *key == prop);
     values.next_back().map(|(_, value)| unescape(value))
+}
+
+/// The changes that make a new server follow the `server.properties` that it
+/// brings, and how many players it says. What the panel does not decide stays
+/// in the file as it is.
+pub fn imported(file: &str) -> (Settings, i32) {
+    let there = SETTINGS.iter().filter(|setting| !setting.system && in_file(file, setting.prop).is_some());
+    // Empty forgets what new servers begin with.
+    let mut own: Settings = there.map(|setting| (setting.key.to_owned(), String::new())).collect();
+    let level = in_file(file, "level-name").filter(|level| {
+        !level.is_empty() && Path::new(level).components().all(|part| matches!(part, Component::Normal(_)))
+    });
+    own.insert("level".into(), level.unwrap_or_else(|| "world".into()));
+    let players = in_file(file, "max-players").and_then(|players| players.parse().ok());
+    (own, players.unwrap_or_default())
 }
 
 fn unescape(value: &str) -> String {

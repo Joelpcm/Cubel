@@ -39,6 +39,14 @@ service ModService {
       object_id_field: "server_id"
     };
   }
+  // Search mods and plugins that fit the server
+  rpc SearchMods(SearchModsRequest) returns (SearchModsResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_MODS
+      action: ACTION_TYPE_READ
+      object_id_field: "server_id"
+    };
+  }
   // Update mod metadata
   rpc UpdateMod(UpdateModRequest) returns (UpdateModResponse) {
     option (cubel.options.v1.perm) = {
@@ -94,20 +102,47 @@ message ImportUploadedModResponse {
   repeated string superseded = 3;
 }
 
-// Mod to source by its declared id
+// Mod of Modrinth to install, with those it needs
 message InstallModRequest {
   string server_id = 1;
+  // Id or slug of the project
   string mod_id = 2;
-  // Loader syntax version range the jar must satisfy
-  string version_range = 3;
-  // Metadata dialect the range is written in
-  string dialect = 4;
+  // Empty for the newest that fits
+  string version_id = 5;
+  reserved 3, 4;
+  reserved "version_range", "dialect";
 }
 
 // Installed mod and the jars it replaced
 message InstallModResponse {
   Mod mod = 1;
   repeated string superseded = 2;
+  // Files added because it needs them
+  repeated string dependencies = 3;
+}
+
+// Mods search
+message SearchModsRequest {
+  string server_id = 1;
+  string query = 2;
+  int32 page = 3;
+}
+
+// Mods that fit the version and loader of the server
+message SearchModsResponse {
+  repeated FoundMod mods = 1;
+  int32 total = 2;
+}
+
+// One mod of Modrinth
+message FoundMod {
+  string id = 1;
+  string slug = 2;
+  string name = 3;
+  string description = 4;
+  string icon_url = 5;
+  string website_url = 6;
+  int64 downloads = 7;
 }
 
 // Mod fields to update

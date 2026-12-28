@@ -6,9 +6,9 @@ import "cubel/options/v1/options.proto";
 import "cubel/v1/storage.proto";
 import "google/protobuf/timestamp.proto";
 
-// Modpack indexing and management
+// Modpacks of Modrinth and CurseForge, and uploaded ones
 service ModpackService {
-  // Query indexed modpacks
+  // Search modpacks
   rpc SearchModpacks(SearchModpacksRequest) returns (SearchModpacksResponse) {
     option (cubel.options.v1.perm) = {
       resource: RESOURCE_TYPE_MODPACKS
@@ -30,13 +30,6 @@ service ModpackService {
       action: ACTION_TYPE_READ
     };
   }
-  // Fetch modpacks from external sources
-  rpc SyncModpacks(SyncModpacksRequest) returns (SyncModpacksResponse) {
-    option (cubel.options.v1.perm) = {
-      resource: RESOURCE_TYPE_MODPACKS
-      action: ACTION_TYPE_CREATE
-    };
-  }
   // Import modpack from chunked upload session
   rpc ImportUploadedModpack(ImportUploadedModpackRequest) returns (ImportUploadedModpackResponse) {
     option (cubel.options.v1.perm) = {
@@ -44,7 +37,7 @@ service ModpackService {
       action: ACTION_TYPE_CREATE
     };
   }
-  // Remove indexed modpack
+  // Remove an uploaded modpack
   rpc DeleteModpack(DeleteModpackRequest) returns (DeleteModpackResponse) {
     option (cubel.options.v1.perm) = {
       resource: RESOURCE_TYPE_MODPACKS
@@ -56,7 +49,7 @@ service ModpackService {
   rpc ToggleFavorite(ToggleFavoriteRequest) returns (ToggleFavoriteResponse) {
     option (cubel.options.v1.perm) = {
       resource: RESOURCE_TYPE_MODPACKS
-      action: ACTION_TYPE_UPDATE
+      action: ACTION_TYPE_READ
       object_id_field: "id"
     };
   }
@@ -87,14 +80,6 @@ service ModpackService {
     option (cubel.options.v1.perm) = {
       resource: RESOURCE_TYPE_MODPACKS
       action: ACTION_TYPE_READ
-      object_id_field: "id"
-    };
-  }
-  // Sync version files from source
-  rpc SyncModpackFiles(SyncModpackFilesRequest) returns (SyncModpackFilesResponse) {
-    option (cubel.options.v1.perm) = {
-      resource: RESOURCE_TYPE_MODPACKS
-      action: ACTION_TYPE_UPDATE
       object_id_field: "id"
     };
   }
@@ -136,20 +121,6 @@ message GetModpackByURLRequest {
 // URL lookup response (modpack may be null if not found)
 message GetModpackByURLResponse {
   IndexedModpack modpack = 1;
-}
-
-// External modpack sync parameters
-message SyncModpacksRequest {
-  string query = 1;
-  string game_version = 2;
-  string mod_loader = 3;
-  string indexer = 4; // "fuego" or "modrinth"
-}
-
-// Sync operation result
-message SyncModpacksResponse {
-  int32 synced_count = 1;
-  string message = 2;
 }
 
 // Import modpack from chunked upload session
@@ -234,15 +205,4 @@ message GetModpackVersionsRequest {
 // Available versions
 message GetModpackVersionsResponse {
   repeated Version versions = 1;
-}
-
-// Files sync target
-message SyncModpackFilesRequest {
-  string id = 1;
-}
-
-// Files sync result
-message SyncModpackFilesResponse {
-  int32 synced_count = 1;
-  string message = 2;
 }

@@ -1447,12 +1447,8 @@ message ServerProperties {
         label: "Doctor"
       },
       {
-        slug: "curseforge"
-        label: "CurseForge"
-      },
-      {
-        slug: "modrinth"
-        label: "Modrinth"
+        slug: "modpack"
+        label: "Modpack"
       },
       {
         slug: "proxy"
@@ -2344,130 +2340,24 @@ message ServerProperties {
   }];
   optional string cf_api_key = 120 [(cubel.options.v1.prop) = {
     default_value: ""
-    desc: "CurseForge API Key (https://console.curseforge.com/#/api-keys)"
+    desc: "Lets the panel use modpacks of CurseForge. Get yours for free at https://console.curseforge.com/#/api-keys"
     input: "password"
     label: "CurseForge API Key"
-    category: "curseforge"
+    category: "modpack"
   }];
-  optional string cf_page_url = 121 [(cubel.options.v1.prop) = {
+  optional string pack_exclude = 141 [(cubel.options.v1.prop) = {
     default_value: ""
-    desc: "URL to modpack or specific file"
+    desc: "Files of the modpack that are not installed: parts of their names, separated by commas"
     input: "text"
-    label: "CurseForge Page URL"
-    category: "curseforge"
+    label: "Leave out files"
+    category: "modpack"
   }];
-  optional string cf_slug = 122 [(cubel.options.v1.prop) = {
+  optional string pack_include = 142 [(cubel.options.v1.prop) = {
     default_value: ""
-    desc: "Modpack slug identifier"
+    desc: "Files that are installed although they seem to be only for players: parts of their names, separated by commas"
     input: "text"
-    label: "CurseForge Slug"
-    category: "curseforge"
-  }];
-  optional string cf_file_id = 123 [(cubel.options.v1.prop) = {
-    default_value: ""
-    desc: "Modpack file numerical ID"
-    input: "text"
-    label: "CurseForge File ID"
-    category: "curseforge"
-  }];
-  optional string cf_modpack_zip = 124 [(cubel.options.v1.prop) = {
-    default_value: ""
-    desc: "Data-dir path to unpublished modpack zip"
-    input: "text"
-    label: "CurseForge Modpack Zip"
-    category: "curseforge"
-  }];
-  optional string cf_exclude_mods = 125 [(cubel.options.v1.prop) = {
-    default_value: ""
-    desc: "Comma/space delimited list of mod slugs/IDs to exclude"
-    input: "text"
-    label: "CurseForge Exclude Mods"
-    category: "curseforge"
-  }];
-  optional string cf_force_include_mods = 126 [(cubel.options.v1.prop) = {
-    default_value: ""
-    desc: "Comma/space delimited list of mod slugs/IDs to include"
-    input: "text"
-    label: "CurseForge Force Include Mods"
-    category: "curseforge"
-  }];
-  optional string modrinth_modpack = 127 [(cubel.options.v1.prop) = {
-    default_value: ""
-    desc: "Modrinth modpack project slug, ID, or URL"
-    input: "text"
-    label: "Modrinth Modpack"
-    category: "modrinth"
-  }];
-  optional string modrinth_modpack_version_type = 128 [(cubel.options.v1.prop) = {
-    default_value: "release"
-    desc: "Version type for modpack"
-    input: "select"
-    label: "Modrinth Modpack Version Type"
-    category: "modrinth"
-    options: [
-      "release",
-      "beta",
-      "alpha"
-    ]
-  }];
-  optional string modrinth_version = 129 [(cubel.options.v1.prop) = {
-    default_value: ""
-    desc: "Specific version ID or number"
-    input: "text"
-    label: "Modrinth Version"
-    category: "modrinth"
-  }];
-  optional string modrinth_loader = 130 [(cubel.options.v1.prop) = {
-    default_value: ""
-    desc: "Mod loader for narrowing versions (forge, neoforge, fabric, quilt)"
-    input: "select"
-    label: "Modrinth Loader"
-    category: "modrinth"
-  }];
-  optional string modrinth_exclude_files = 131 [(cubel.options.v1.prop) = {
-    default_value: ""
-    desc: "Comma or newline delimited list of partial file names to exclude"
-    input: "text"
-    label: "Exclude Files"
-    category: "modrinth"
-  }];
-  optional string modrinth_force_include_files = 132 [(cubel.options.v1.prop) = {
-    default_value: ""
-    desc: "Comma or newline delimited list of partial file names to force include"
-    input: "text"
-    label: "Force Include Files"
-    category: "modrinth"
-  }];
-  optional string modrinth_projects = 133 [(cubel.options.v1.prop) = {
-    default_value: ""
-    desc: "Comma or newline delimited list of Modrinth project slugs or IDs to install as mods"
-    input: "text"
-    label: "Modrinth Projects"
-    category: "modrinth"
-  }];
-  optional string modrinth_download_dependencies = 134 [(cubel.options.v1.prop) = {
-    default_value: "none"
-    desc: "Dependency download mode"
-    input: "select"
-    label: "Modrinth Download Dependencies"
-    category: "modrinth"
-    options: [
-      "none",
-      "required",
-      "optional"
-    ]
-  }];
-  optional string modrinth_projects_default_version_type = 135 [(cubel.options.v1.prop) = {
-    default_value: "release"
-    desc: "Default version type to select"
-    input: "select"
-    label: "Modrinth Default Version Type"
-    category: "modrinth"
-    options: [
-      "release",
-      "beta",
-      "alpha"
-    ]
+    label: "Always install files"
+    category: "modpack"
   }];
   optional bool doctor_enabled = 136 [(cubel.options.v1.prop) = {
     default_value: "true"
@@ -2494,4 +2384,6 @@ message ServerProperties {
     label: "Install Missing Dependencies"
     category: "doctor"
   }];
+  reserved 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135;
+  reserved "cf_page_url", "cf_slug", "cf_file_id", "cf_modpack_zip", "cf_exclude_mods", "cf_force_include_mods", "modrinth_modpack", "modrinth_modpack_version_type", "modrinth_version", "modrinth_loader", "modrinth_exclude_files", "modrinth_force_include_files", "modrinth_projects", "modrinth_download_dependencies", "modrinth_projects_default_version_type";
 }

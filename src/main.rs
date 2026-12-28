@@ -2,17 +2,21 @@ use anyhow::{Context, Result};
 use cubel::{
     accounts::Accounts,
     api,
+    catalog::Catalog,
     config::Config,
     db::Db,
     engine::{self, Engine, Podman},
     install::Installer,
+    packs::Packs,
     servers::Servers,
     transfers::Transfers,
     versions::Versions,
 };
-use std::{net::SocketAddr, os::unix::fs::DirBuilderExt, sync::Arc};
+use std::{net::SocketAddr, os::unix::fs::DirBuilderExt, sync::Arc, time::Duration};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::EnvFilter;
+
+const LOOK_FOR_UPDATES: Duration = Duration::from_secs(6 * 3600);
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -38,10 +42,22 @@ async fn main() -> Result<()> {
 
     let engine: Arc<dyn Engine> = Arc::new(podman);
     let installer = Installer::new(engine.clone(), Arc::new(Versions::new()?))?;
-    let servers = Servers::new(accounts.clone(), engine, installer, config.data_dir.join("servers"));
+    let packs = Packs::new(accounts.clone(), Catalog::new()?, config.data_dir.join("modpacks"))?;
+    let servers = Servers::new(accounts.clone(), engine, installer, packs, config.data_dir.join("servers"));
     let transfers = Transfers::new(accounts.clone(), config.data_dir.join("transfers"))?;
     let router = api::router(&accounts, &servers, &transfers);
     servers.resume().await?;
+    tokio::spawn({
+        let servers = servers.clone();
+        async move {
+            loop {
+                if let Err(error) = servers.look_for_updates().await {
+                    tracing::warn!("updates of the modpacks: {error:#}");
+                }
+                tokio::time::sleep(LOOK_FOR_UPDATES).await;
+            }
+        }
+    });
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     tracing::info!("listening on http://{}", config.listen);
     let mut terminated = signal(SignalKind::terminate())?;

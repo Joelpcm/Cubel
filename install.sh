@@ -277,7 +277,13 @@ if ! healthy; then
 fi
 
 ip=$(ip -4 route get 1.1.1.1 2> /dev/null | sed -nE 's/.* src ([0-9.]+).*/\1/p' | head -n 1 || true)
-say "$new is running:  http://${ip:-localhost}:$(setting CUBEL_SERVER_PORT)"
+scheme=https
+case "$(setting CUBEL_SERVER_HTTPS | tr '[:upper:]' '[:lower:]')" in 0 | false | no | off) scheme=http ;; esac
+say "$new is running:  $scheme://${ip:-localhost}:$(setting CUBEL_SERVER_PORT)"
+if [ "$scheme" = https ] && [ ! -f "$data/tls/own.crt" ]; then
+  echo "    The browser warns the first time, as Cubel makes its own certificate: go on"
+  echo "    to the page. Settings -> HTTPS explains how to remove the warning."
+fi
 code=$(logs "$since" | sed -nE 's/.*setup code: ([^ ]+).*/\1/p' | tail -n 1)
 [ -z "$code" ] || echo "    Setup code, to create the first account:  $code"
 echo "    Its settings are in $settings"

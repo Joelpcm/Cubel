@@ -20,4 +20,4 @@ A server that sleeps while nobody plays wakes when somebody joins. They wait in 
 
 ## Web pages
 
-Pages of modules, such as the map of BlueMap, and the panel itself can also have a name. They go without HTTPS: to use them from outside, put [a reverse proxy](/configuration/#with-https) in front.
+Pages of modules, such as the map of BlueMap, and the panel itself can also have a name. The panel only answers through HTTPS. The pages of modules answer with and without it: with `https://` the browser warns, unless Cubel has [a certificate of your domain](/configuration/#with-a-certificate-of-your-domain).

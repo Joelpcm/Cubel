@@ -9,6 +9,7 @@ use crate::{
     routing::{self, Routing, is_page, page_names, tidy},
     servers::{self, DOWN, Record, Servers},
     settings::{Settings, flag, text},
+    tls::{self, Stream, Tls},
     wire::{self, Client, Hello, Kind, Reader},
 };
 use anyhow::{Context, ensure};
@@ -99,13 +100,16 @@ enum To {
 }
 
 /// A connection for the web of the panel.
-type Visit = (Client, SocketAddr);
+type Visit = (Guest, SocketAddr);
+/// Somebody who wants a web page.
+type Guest = Client<Stream<Client>>;
 
 pub struct Proxy {
     servers: Arc<Servers>,
     /// The port of the web of the panel.
     pub panel: u16,
     visits: mpsc::Sender<Visit>,
+    tls: Option<Arc<Tls>>,
     open: Mutex<HashMap<String, Open>>,
     failed: Mutex<HashMap<String, String>>,
     gates: tokio::sync::Mutex<HashMap<String, u16>>,
@@ -144,7 +148,7 @@ async fn bind(port: i32) -> Result<TcpListener> {
 
 impl Proxy {
     /// Also serves the web of the panel in the names that it has.
-    pub fn new(servers: Arc<Servers>, panel: u16, web: Router) -> Arc<Self> {
+    pub fn new(servers: Arc<Servers>, panel: u16, web: Router, tls: Option<Arc<Tls>>) -> Arc<Self> {
         let (visits, arrivals) = mpsc::channel(64);
         let web = web.layer(axum::middleware::map_request(from_proxy));
         let web = web.into_make_service_with_connect_info::<Visitor>();
@@ -155,6 +159,7 @@ impl Proxy {
             servers,
             panel,
             visits,
+            tls,
             open: Mutex::default(),
             failed: Mutex::default(),
             gates: Default::default(),
@@ -412,6 +417,7 @@ impl Proxy {
         let routing = self.servers.routing();
         let listener = routing.listener(listener).context("that listener is gone")?;
         let mut client = Client::new(stream);
+        let address_of_peer = address.ip();
         let started = async {
             if trusts(listener, address.ip()) {
                 address = client.origin().await?.unwrap_or(address);
@@ -420,7 +426,16 @@ impl Proxy {
         };
         match timeout(PATIENCE, started).await?? {
             Kind::Game => self.game(&routing, listener, client, address).await,
-            Kind::Page => self.page(&routing, client, address).await,
+            Kind::Page => {
+                // Whoever says who is behind may also have taken the encryption off.
+                let force = !trusts(listener, address_of_peer);
+                self.page(&routing, Client::new(Stream::Plain(client)), address, force).await
+            }
+            Kind::Secure => {
+                let acceptor = self.tls.as_ref().context("HTTPS is off")?.acceptor();
+                let stream = Stream::Secure(Box::new(timeout(PATIENCE, acceptor.accept(client)).await??));
+                self.page(&routing, Client::new(stream), address, false).await
+            }
         }
     }
 
@@ -673,7 +688,8 @@ impl Proxy {
         relay(client, server, count).await
     }
 
-    async fn page(&self, routing: &Routing, mut client: Client, address: SocketAddr) -> anyhow::Result<()> {
+    /// `force` sends to HTTPS who asks for the panel without it.
+    async fn page(&self, routing: &Routing, mut client: Guest, address: SocketAddr, force: bool) -> anyhow::Result<()> {
         let head = timeout(PATIENCE, client.head()).await??;
         let head = Head::read(&head)?;
         let all = self.servers.list()?;
@@ -690,6 +706,14 @@ impl Proxy {
         let panel = routing.config.hostnames.contains(&head.host) || (exact.is_none() && routing.config.catch_all);
         let found: Option<(&Record, &NetworkPort)> = match exact {
             Some(page) => Some(page),
+            None if panel && force && !head.passed_on && self.tls.is_some() => {
+                if let Some(tls) = &self.tls {
+                    tls.learn(&head.host);
+                }
+                let answer = head.redirect().context("that address is not valid")?;
+                client.write_all(answer.as_bytes()).await?;
+                return Ok(client.shutdown().await?);
+            }
             None if panel => {
                 client.untake(head.raw);
                 return self.visits.send((client, address)).await.map_err(|_| anyhow::anyhow!("the web is closed"));
@@ -754,13 +778,13 @@ fn check(routing: &mut Routing, panel: u16) -> Result<()> {
 }
 
 /// Join who asks for a web page and the program that has it.
-async fn page_at(mut client: Client, head: &Head, port: u16, address: SocketAddr, count: &Count) -> anyhow::Result<()> {
+async fn page_at(mut client: Guest, head: &Head, port: u16, address: SocketAddr, count: &Count) -> anyhow::Result<()> {
     let to = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let Ok(Ok(mut server)) = timeout(PATIENCE, TcpStream::connect(to)).await else {
         return say(&mut client, "502 Bad Gateway", "The page does not answer").await;
     };
     server.set_nodelay(true)?;
-    server.write_all(&head.forward(address.ip())).await?;
+    server.write_all(&head.forward(address.ip(), client.stream().is_secure())).await?;
     relay(client, server, count).await
 }
 
@@ -778,7 +802,7 @@ async fn refuse(client: &mut Client, why: &str) -> anyhow::Result<()> {
     Ok(client.shutdown().await?)
 }
 
-async fn say(client: &mut Client, status: &str, text: &str) -> anyhow::Result<()> {
+async fn say(client: &mut Guest, status: &str, text: &str) -> anyhow::Result<()> {
     let answer = format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
         text.len()
@@ -787,7 +811,7 @@ async fn say(client: &mut Client, status: &str, text: &str) -> anyhow::Result<()
     Ok(client.shutdown().await?)
 }
 
-async fn relay(client: Client, mut server: TcpStream, count: &Count) -> anyhow::Result<()> {
+async fn relay(client: impl AsyncRead + AsyncWrite, mut server: TcpStream, count: &Count) -> anyhow::Result<()> {
     count.total.fetch_add(1, Relaxed);
     let _active = Held::new(&count.active);
     let (mut from_client, mut to_client) = tokio::io::split(client);
@@ -819,6 +843,10 @@ async fn pipe(
 struct Head {
     raw: Vec<u8>,
     host: String,
+    /// The host as it was written, with its port.
+    written: String,
+    /// It came through another proxy.
+    passed_on: bool,
 }
 
 impl Head {
@@ -833,21 +861,39 @@ impl Head {
 
     fn read(raw: &[u8]) -> anyhow::Result<Self> {
         let mut hosts = Vec::new();
+        let mut passed_on = false;
         for line in Self::lines(raw).skip(1).filter(|line| !line.is_empty()) {
             let (name, value) = Self::header(line).context("that header is not valid")?;
             // Ways to say something different to each one who reads it.
             ensure!(name.bytes().all(|byte| byte.is_ascii_graphic()), "that header is not valid");
+            passed_on |= tls::passed_on(&name);
             if name == "host" {
                 hosts.push(std::str::from_utf8(value)?);
             }
         }
         ensure!(hosts.len() <= 1, "it has several hosts");
-        Ok(Self { host: tidy(hosts.first().unwrap_or(&"")), raw: raw.to_vec() })
+        let written = (*hosts.first().unwrap_or(&"")).to_owned();
+        Ok(Self { host: tidy(&written), written, passed_on, raw: raw.to_vec() })
+    }
+
+    /// Send to the same page through HTTPS.
+    fn redirect(&self) -> Option<String> {
+        let first = std::str::from_utf8(Self::lines(&self.raw).next()?).ok()?;
+        let path = first.split(' ').nth(1).filter(|path| path.starts_with('/'))?;
+        let to = format!("https://{}{path}", self.written);
+        // Nothing else could be written after it.
+        to.bytes().all(|byte| byte.is_ascii_graphic()).then(|| {
+            format!(
+                "HTTP/1.1 307 Temporary Redirect\r\nLocation: {to}\r\nCache-Control: no-store\r\n\
+                 Content-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+        })
     }
 
     /// The same request, saying who asks. Each connection only has one: the
     /// next could be made up, or for another page.
-    fn forward(&self, address: IpAddr) -> Vec<u8> {
+    fn forward(&self, address: IpAddr, secure: bool) -> Vec<u8> {
+        let scheme = if secure { "https" } else { "http" };
         let mut lines = Self::lines(&self.raw).filter(|line| !line.is_empty());
         let mut out = lines.next().unwrap_or_default().to_vec();
         out.extend(b"\r\n");
@@ -862,7 +908,7 @@ impl Head {
                 out.extend(b"\r\n");
             }
         }
-        out.extend(format!("x-forwarded-for: {address}\r\nx-forwarded-proto: http\r\n").bytes());
+        out.extend(format!("x-forwarded-for: {address}\r\nx-forwarded-proto: {scheme}\r\n").bytes());
         if !upgrades {
             out.extend(b"connection: close\r\n");
         }
@@ -875,7 +921,7 @@ impl Head {
 struct Arrivals(mpsc::Receiver<Visit>);
 
 impl axum::serve::Listener for Arrivals {
-    type Io = Client;
+    type Io = Guest;
     type Addr = SocketAddr;
 
     async fn accept(&mut self) -> Visit {
@@ -946,12 +992,14 @@ mod tests {
         let raw = b"GET /map HTTP/1.1\r\nHost: Map.lan:25565\r\nX-Forwarded-For: 1.1.1.1\r\nConnection: keep-alive\r\nCookie: a=b\r\n\r\n";
         let head = Head::read(raw).unwrap();
         assert_eq!(head.host, "map.lan");
-        let new = String::from_utf8(head.forward("192.168.1.5".parse().unwrap())).unwrap();
+        let new = String::from_utf8(head.forward("192.168.1.5".parse().unwrap(), true)).unwrap();
         assert!(new.starts_with("GET /map HTTP/1.1\r\nhost: Map.lan:25565\r\ncookie: a=b\r\n"), "{new}");
+        assert!(new.contains("x-forwarded-proto: https\r\n"));
+        assert!(head.redirect().unwrap().contains("Location: https://Map.lan:25565/map\r\n"));
         assert!(new.contains("x-forwarded-for: 192.168.1.5\r\n") && !new.contains("1.1.1.1"));
         assert!(new.ends_with("connection: close\r\n\r\n"));
         let raw = b"GET /live HTTP/1.1\r\nHost: map.lan\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n";
-        let new = String::from_utf8(Head::read(raw).unwrap().forward("::1".parse().unwrap())).unwrap();
+        let new = String::from_utf8(Head::read(raw).unwrap().forward("::1".parse().unwrap(), false)).unwrap();
         assert!(new.contains("connection: Upgrade\r\n") && !new.contains("close"));
         for bad in ["GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", "GET / HTTP/1.1\r\nHost: a\r\n folded: b\r\n\r\n"] {
             assert!(Head::read(bad.as_bytes()).is_err());

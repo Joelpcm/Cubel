@@ -11,6 +11,7 @@ Almost everything is changed in the web, in **Settings**. What has to be known b
 |---|---|---|
 | `CUBEL_SERVER_HOST` | `0.0.0.0` | The address where it listens. `127.0.0.1` for only this machine, such as behind a proxy |
 | `CUBEL_SERVER_PORT` | `8080` | The port of the web |
+| `CUBEL_SERVER_HTTPS` | `true` | Encrypt the connection with the browser. See [HTTPS](#with-https) |
 | `CUBEL_SERVER_TRUST_PROXY` | `false` | Believe the address of the visitor that a reverse proxy writes. Only if the panel cannot be reached without going through it |
 | `CUBEL_STORAGE_DATA_DIR` | `data` | The folder for everything |
 | `RUST_LOG` | `info` | `debug` to write more in the log |
@@ -50,7 +51,24 @@ There are guides for [Keycloak](/guides/oidc/keycloak/), [Authelia](/guides/oidc
 
 ## With HTTPS
 
-Cubel does not make certificates. Put a reverse proxy in front, such as Caddy or Nginx Proxy Manager, that lets WebSocket through. With Caddy:
+The panel is always seen through HTTPS, also at home: passwords and what you do in it go encrypted. Who writes `http://` is sent to `https://`, in the same port.
+
+### The warning of the browser
+
+Cubel makes its own certificate, which browsers do not know. Each one warns the first time: choose **Advanced** and go on. To remove the warning, **Settings → HTTPS** has a file to install in your devices and the steps for each one. That file is only good for home addresses, such as `192.168.1.5` or `panel.lan`: it cannot be used to pretend to be another page.
+
+### With a certificate of your domain
+
+Leave it in the `tls` folder of the data, `/var/lib/cubel/data/tls`, with these names and so that the user `cubel` can read them:
+
+- `own.crt`: the certificate and those that go with it (`fullchain.pem` of Let's Encrypt)
+- `own.key`: its key (`privkey.pem`)
+
+Cubel notices within a minute, and again when they change, so whatever renews them only has to copy them there.
+
+### Behind a reverse proxy
+
+Caddy, Nginx Proxy Manager and others get the certificate by themselves. They have to let WebSocket through. With Caddy:
 
 ```
 panel.example.com {
@@ -58,7 +76,11 @@ panel.example.com {
 }
 ```
 
-And in `cubel.env`: `CUBEL_SERVER_HOST=127.0.0.1` and `CUBEL_SERVER_TRUST_PROXY=true`.
+And in `cubel.env`: `CUBEL_SERVER_HOST=127.0.0.1` and `CUBEL_SERVER_TRUST_PROXY=true`. Cubel leaves HTTPS to the proxy when the request says that it came through one, with `X-Forwarded-For` or `X-Forwarded-Proto`.
+
+### Without HTTPS
+
+`CUBEL_SERVER_HTTPS=false` turns it off. Do it only if something else already protects the connection, such as a VPN. From the same machine, `http://localhost:8080` always works, for scripts and tunnels.
 
 ## Minecraft servers
 

@@ -18,6 +18,7 @@ use cubel::{
     servers::Servers,
     support::{Journal, Support},
     tasks::Tasks,
+    tls::Tls,
     transfers::Transfers,
     versions::Versions,
 };
@@ -213,6 +214,7 @@ impl Panel {
             faces,
             bot: bot.clone(),
             support,
+            tls: Some(Tls::open(folder.path()).unwrap()),
         };
         let (web, proxy) = api::router(&parts, 8080);
         bot.begin();

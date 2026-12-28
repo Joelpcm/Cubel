@@ -20,9 +20,11 @@ curl "$PANEL/cubel.v1.ServerService/StartServer" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"id":"..."}'
 ```
 
+From another machine, the address starts with `https://` and the program has to trust the certificate of the panel: `curl --cacert cubel-ca.crt`, with the file from `/ca.crt`. See [HTTPS](/configuration/#with-https).
+
 ## Metrics
 
-`/metrics` has the players, TPS, memory and processor of each server for [Prometheus](https://prometheus.io/), with the same token. Only the servers that its owner can see are there.
+`/metrics` has the players, TPS, memory and processor of each server for [Prometheus](https://prometheus.io/), with the same token. Only the servers that its owner can see are there. From another machine, it needs `scheme: https` and the file in `tls_config: ca_file`.
 
 ## Public status
 

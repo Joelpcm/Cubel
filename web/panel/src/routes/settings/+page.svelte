@@ -8,6 +8,7 @@
 	import NetworkTopology from '$lib/components/network/network-topology.svelte';
 	import AuthSettings from '$lib/components/auth-settings.svelte';
 	import DiscordSettings from '$lib/components/discord-settings.svelte';
+	import HttpsSettings from '$lib/components/https-settings.svelte';
 	import SupportSettings from '$lib/components/support-settings.svelte';
 	import LogsSettings from '$lib/components/logs-settings.svelte';
 	import { PageHeader, EmptyState, TabRail } from '$lib/components/app';
@@ -37,6 +38,7 @@
 			desc: 'How players reach each server, drawn as a map'
 		},
 		{ key: 'auth', label: 'Auth', desc: 'Login methods, registration, and single sign-on' },
+		{ key: 'https', label: 'HTTPS', desc: 'The encrypted connection between browsers and Cubel' },
 		{
 			key: 'discord',
 			label: 'Discord',
@@ -181,6 +183,8 @@
 						<AuthSettings />
 					{:else if activeTab === 'discord' && showSettings}
 						<DiscordSettings />
+					{:else if activeTab === 'https' && showSettings}
+						<HttpsSettings />
 					{:else if activeTab === 'support' && showSettings}
 						<SupportSettings />
 					{:else if activeTab === 'users' && showUsers}

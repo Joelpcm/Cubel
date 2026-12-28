@@ -43,6 +43,7 @@ pub mod servers;
 pub mod settings;
 pub mod support;
 pub mod tasks;
+pub mod tls;
 pub mod transfers;
 pub mod versions;
 pub mod web;

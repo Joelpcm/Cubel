@@ -15,10 +15,11 @@ use cubel::{
     servers::Servers,
     support::{Journal, RELEASES, SOURCES, Support},
     tasks::Tasks,
+    tls::{self, Tls},
     transfers::Transfers,
     versions::Versions,
 };
-use std::{net::SocketAddr, os::unix::fs::DirBuilderExt, sync::Arc, time::Duration};
+use std::{os::unix::fs::DirBuilderExt, sync::Arc, time::Duration};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::{EnvFilter, Layer, fmt, layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -105,6 +106,7 @@ async fn main() -> Result<()> {
     let tasks = Tasks::new(accounts.clone(), servers.clone())?;
     let modules = Modules::new(&servers, &config.data_dir)?;
     let bot = Discord::new(&servers, DISCORD)?;
+    let tls = config.https.then(|| Tls::open(&config.data_dir)).transpose()?;
     let parts = Parts {
         accounts,
         servers: servers.clone(),
@@ -114,6 +116,7 @@ async fn main() -> Result<()> {
         faces: Faces::new()?,
         bot: bot.clone(),
         support: support.clone(),
+        tls: tls.clone(),
     };
     let (router, proxy) = api::router(&parts, config.listen.port());
     // Before the servers, to hear what happens to them.
@@ -135,7 +138,8 @@ async fn main() -> Result<()> {
         }
     });
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
-    tracing::info!("listening on http://{}", config.listen);
+    let scheme = if tls.is_some() { "https" } else { "http" };
+    tracing::info!("listening on {scheme}://{}", config.listen);
     let mut terminated = signal(SignalKind::terminate())?;
     let stop = async move {
         tokio::select! {
@@ -143,9 +147,7 @@ async fn main() -> Result<()> {
             _ = terminated.recv() => {}
         }
     };
-    axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(stop)
-        .await?;
+    tls::serve(listener, router, tls, config.trust_proxy, stop).await?;
     modules.close().await?;
     servers.close().await?;
     Ok(())

@@ -145,16 +145,18 @@ const FLOODGATE: &str = "^Floodgate^";
 pub enum Kind {
     Game,
     Page,
+    /// A web page through HTTPS.
+    Secure,
 }
 
 /// A connection whose first bytes can be looked at before passing them on.
-pub struct Client {
-    stream: TcpStream,
+pub struct Client<S = TcpStream> {
+    stream: S,
     seen: Vec<u8>,
 }
 
-impl Client {
-    pub fn new(stream: TcpStream) -> Self {
+impl<S: AsyncRead + Unpin> Client<S> {
+    pub fn new(stream: S) -> Self {
         Self { stream, seen: Vec::new() }
     }
 
@@ -171,11 +173,11 @@ impl Client {
     }
 
     /// The bytes that were read and not used, and the connection.
-    pub fn split(self) -> (Vec<u8>, TcpStream) {
+    pub fn split(self) -> (Vec<u8>, S) {
         (self.seen, self.stream)
     }
 
-    pub fn stream(&mut self) -> &mut TcpStream {
+    pub fn stream(&mut self) -> &mut S {
         &mut self.stream
     }
 
@@ -184,6 +186,8 @@ impl Client {
         match self.seen[..2] {
             // The length of a packet and then a zero, or two letters of GET.
             [first, second] if first.is_ascii_uppercase() && second.is_ascii_uppercase() => Ok(Kind::Page),
+            // Of TLS: a packet would have its zero there.
+            [0x16, 3] => Ok(Kind::Secure),
             [first, 0] if first < 0x80 => Ok(Kind::Game),
             [first, _] if first >= 0x80 => Ok(Kind::Game),
             _ => bail!("it speaks something else"),
@@ -321,7 +325,7 @@ pub fn proxy_header(from: Option<SocketAddr>, to: SocketAddr) -> Vec<u8> {
     out
 }
 
-impl AsyncRead for Client {
+impl<S: AsyncRead + Unpin> AsyncRead for Client<S> {
     fn poll_read(
         mut self: Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
@@ -337,7 +341,7 @@ impl AsyncRead for Client {
     }
 }
 
-impl AsyncWrite for Client {
+impl<S: AsyncWrite + Unpin> AsyncWrite for Client<S> {
     fn poll_write(
         mut self: Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,

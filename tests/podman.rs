@@ -68,6 +68,7 @@ fn whole(
         modules: Modules::new(servers, folder).unwrap(),
         faces: Faces::new().unwrap(),
         bot: Discord::new(servers, DISCORD).unwrap(),
+        tls: None,
     };
     let (web, proxy) = api::router(&parts, 8080);
     (web, proxy, parts.modules)
@@ -114,7 +115,7 @@ async fn join(port: u16) -> anyhow::Result<i32> {
 async fn a_real_server_sleeps_and_wakes() {
     let folder = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
     let (_, servers, _) = panel(folder.path()).await;
-    let proxy = Proxy::new(servers.clone(), 8080, axum::Router::new());
+    let proxy = Proxy::new(servers.clone(), 8080, axum::Router::new(), None);
     proxy
         .change(|routing| {
             routing.config.enabled = true;

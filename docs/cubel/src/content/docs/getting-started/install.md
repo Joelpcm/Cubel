@@ -18,7 +18,7 @@ curl -fsSLO https://github.com/Joelpcm/Cubel/releases/latest/download/install.sh
 sudo bash install.sh
 ```
 
-At the end it writes the address of the panel and a **setup code**. Open the address, write the code and create your account. The code keeps others from doing it before you.
+At the end it writes the address of the panel and a **setup code**. Open the address, write the code and create your account. The browser [warns the first time](/configuration/#the-warning-of-the-browser), as the panel makes its own certificate: go on to the page. The code keeps others from doing it before you.
 
 `bash install.sh --help` shows the options, such as `--port 9000` or `--data /mnt/games/cubel`.
 

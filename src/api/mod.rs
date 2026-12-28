@@ -20,8 +20,18 @@ mod ws;
 pub(crate) use files::explain;
 
 use crate::{
-    accounts::Accounts, connect, discord::Discord, faces::Faces, modules::Modules, oidc, proxy::Proxy,
-    servers::Servers, support::Support, tasks::Tasks, transfers::Transfers,
+    accounts::Accounts,
+    connect,
+    discord::Discord,
+    faces::Faces,
+    modules::Modules,
+    oidc,
+    proxy::Proxy,
+    servers::Servers,
+    support::Support,
+    tasks::Tasks,
+    tls::{self, Tls},
+    transfers::Transfers,
 };
 use axum::Router;
 use std::sync::Arc;
@@ -36,10 +46,12 @@ pub struct Parts {
     pub faces: Arc<Faces>,
     pub bot: Arc<Discord>,
     pub support: Arc<Support>,
+    /// None when somebody turned HTTPS off.
+    pub tls: Option<Arc<Tls>>,
 }
 
 pub fn router(parts: &Parts, port: u16) -> (Router, Arc<Proxy>) {
-    let Parts { accounts, servers, tasks, transfers, modules, faces, bot, support } = parts;
+    let Parts { accounts, servers, tasks, transfers, modules, faces, bot, support, tls } = parts;
     // The proxy also serves everything here, itself included.
     let late = proxy::Late::default();
     let api = connect::api([
@@ -58,12 +70,15 @@ pub fn router(parts: &Parts, port: u16) -> (Router, Arc<Proxy>) {
         discord::router(accounts, bot),
         support::router(accounts, servers, support, transfers),
     ]);
-    let api = api.merge(ws::router(accounts, servers)).merge(outside::router(accounts, servers));
+    let api = api
+        .merge(ws::router(accounts, servers))
+        .merge(outside::router(accounts, servers))
+        .merge(tls::routes(tls.clone()));
     let web = match &accounts.oidc {
         Some(config) => api.merge(oidc::router(accounts, config)),
         None => api,
     };
-    let proxy = Proxy::new(servers.clone(), port, web.clone());
+    let proxy = Proxy::new(servers.clone(), port, web.clone(), tls.clone());
     modules.meet(&proxy);
     proxy.meet(modules);
     support.meet(&proxy);

@@ -14,6 +14,8 @@ pub struct Config {
     /// Believe the address of the visitor that a reverse proxy writes. Without
     /// one, anybody could write theirs.
     pub trust_proxy: bool,
+    /// Encrypt what goes between the browser and the panel.
+    pub https: bool,
     pub accounts: Accounts,
     pub oidc: Option<Oidc>,
 }
@@ -123,6 +125,7 @@ impl Config {
             listen: SocketAddr::new(host, port),
             data_dir: std::path::absolute(get("CUBEL_STORAGE_DATA_DIR").unwrap_or("data"))?,
             trust_proxy: flag("CUBEL_SERVER_TRUST_PROXY", false)?,
+            https: flag("CUBEL_SERVER_HTTPS", true)?,
             accounts: Accounts {
                 local: flag("CUBEL_AUTH_LOCAL_ENABLED", usual.local)?,
                 registration: flag("CUBEL_AUTH_LOCAL_ALLOW_REGISTRATION", usual.registration)?,
@@ -146,7 +149,7 @@ mod tests {
     fn a_mistake_is_an_error_and_not_the_default() {
         let usual = read(&[("CUBEL_SERVER_PORT", " ")]).unwrap();
         assert_eq!(usual.listen.to_string(), "0.0.0.0:8080");
-        assert!(usual.accounts.local && !usual.accounts.anonymous && !usual.trust_proxy);
+        assert!(usual.accounts.local && !usual.accounts.anonymous && !usual.trust_proxy && usual.https);
         assert!(!read(&[("CUBEL_AUTH_LOCAL_ENABLED", "False")]).unwrap().accounts.local);
         assert!(read(&[("CUBEL_AUTH_ANONYMOUS_ACCESS", "flase")]).is_err());
         assert!(read(&[("CUBEL_SERVER_PORT", "80800")]).is_err());

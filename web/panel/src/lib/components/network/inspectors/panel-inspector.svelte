@@ -3,7 +3,7 @@
 	import InspectorHeader from './inspector-header.svelte';
 	import { PanelsTopLeft } from '@lucide/svelte';
 	import { panelHost } from '$lib/utils/host';
-	import { webUrl } from '$lib/hostname';
+	import { browserSecure, webUrl } from '$lib/hostname';
 
 	let {
 		port,
@@ -19,7 +19,7 @@
 	// Fall back to browser hostname when none detected
 	let names = $derived(hosts.length > 0 ? hosts : [panelHost()]);
 
-	let addresses = $derived(names.map((host) => webUrl(host, port)));
+	let addresses = $derived(names.map((host) => webUrl(host, port, browserSecure())));
 </script>
 
 <div class="flex h-full min-h-0 flex-col">

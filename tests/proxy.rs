@@ -5,7 +5,7 @@ mod common;
 use common::{Panel, create, mojang, wait};
 use cubel::wire::{Client, Hello, Reader, text_packet};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{net::SocketAddr, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -116,6 +116,18 @@ async fn web_pages_go_by_their_name() {
     assert!(ask("map.lan", "/").await.starts_with("HTTP/1.1 503"));
     assert!(ask("nothing.lan", "/").await.starts_with("HTTP/1.1 404"));
     assert!(ask("panel.lan", "/api/v1/nothing").await.contains("does not have that method"));
+
+    // The panel is only given through HTTPS, in this same port.
+    let to = SocketAddr::from(([127, 0, 0, 1], port));
+    let authority = reqwest::get(format!("{}/ca.crt", panel.url)).await.unwrap().text().await.unwrap();
+    let browser = reqwest::Client::builder()
+        .resolve("panel.lan", to)
+        .tls_certs_only([reqwest::Certificate::from_pem(authority.as_bytes()).unwrap()])
+        .build()
+        .unwrap();
+    let answer = browser.get(format!("http://panel.lan:{port}/api/v1/tls?a=b")).send().await.unwrap();
+    assert_eq!(answer.url().as_str(), format!("https://panel.lan:{port}/api/v1/tls?a=b"));
+    assert_eq!(answer.json::<Value>().await.unwrap()["mode"], "made");
 
     panel.ok(&admin, "ServerService/StartServer", json!({ "id": id })).await;
     wait(&panel, &admin, &id, "STARTING").await;

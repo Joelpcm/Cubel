@@ -57,23 +57,18 @@ export function suggestionsFor(label: string, base: string): string[] {
 	return name && validHostname(name) ? [name] : [];
 }
 
-function browserSecure(): boolean {
+// Whether the panel is seen through HTTPS
+export function browserSecure(): boolean {
 	return typeof window !== 'undefined' && window.location.protocol === 'https:';
 }
 
-// Builds a web URL matching the browser scheme
-export function webUrl(hostname: string, port: number): string {
-	const scheme = browserSecure() ? 'https' : 'http';
-	const defaultPort = browserSecure() ? 443 : 80;
+// Builds the URL of a web page by its name
+export function webUrl(hostname: string, port: number, secure = port === 443): string {
+	const scheme = secure ? 'https' : 'http';
+	const defaultPort = secure ? 443 : 80;
 	return port && port !== defaultPort
 		? `${scheme}://${hostname}:${port}`
 		: `${scheme}://${hostname}`;
-}
-
-// Upgrades HTTP URLs when loaded over HTTPS
-export function mirrorScheme(url: string): string {
-	if (!browserSecure()) return url;
-	return url.replace(/^http:\/\//, 'https://');
 }
 
 // Returns LAN or Public for an embedded IP

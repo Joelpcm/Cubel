@@ -11,6 +11,10 @@ Run [the installer](/getting-started/install/#update) again.
 
 `sudo bash install.sh --port 9000`, or `CUBEL_SERVER_PORT` in [the settings](/configuration/).
 
+### Why does the browser say that the connection is not private?
+
+It is encrypted, but with a certificate that Cubel made and the browser does not know. Go on to the page, or [remove the warning](/configuration/#the-warning-of-the-browser).
+
 ### How do my friends join from outside?
 
 Forward the port of the server in your router to the machine of Cubel. The **Network** page shows the addresses and checks what it can. If you cannot open ports, add the **playit.gg** module to the server.

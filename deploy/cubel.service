@@ -1,0 +1,20 @@
+# Runs Cubel as a service of its own user, without root. install.sh puts it in
+# /etc/systemd/user.
+[Unit]
+Description=Cubel, a panel for Minecraft servers
+Documentation=https://github.com/Joelpcm/Cubel
+ConditionUser=!root
+Requires=podman.socket
+After=podman.socket
+
+[Service]
+EnvironmentFile=-/etc/cubel/cubel.env
+ExecStart=/usr/local/bin/cubel
+Restart=on-failure
+RestartSec=5
+# The servers that close with the panel save their worlds first.
+TimeoutStopSec=300
+UMask=0027
+
+[Install]
+WantedBy=default.target

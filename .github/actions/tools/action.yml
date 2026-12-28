@@ -1,0 +1,18 @@
+name: Tools
+description: Rust, and buf to read the definitions of the API
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: rustup toolchain install stable --profile minimal && rustup default stable
+    # The version that the web uses.
+    - shell: bash
+      run: |
+        version=$(jq -r '.packages["node_modules/@bufbuild/buf"].version' web/panel/package-lock.json)
+        npm install --global --no-audit --no-fund "@bufbuild/buf@$version"
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: cargo-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock') }}

@@ -1,217 +1,34 @@
-.PHONY: dev prod clean build build-frontend run deps test fmt lint check help kill-dev image dev-docker dev-auth modules proto proto-clean proto-lint proto-format proto-breaking gen dev-docs
+.PHONY: build web dev check test docs agent
 
-DATA_DIR := ./data
-DOCKER_DATA_DIR := /tmp/cubel
-DB_FILE := $(DATA_DIR)/cubel.db
-FRONTEND_DIR := web/cubel
-CUBEL_BIN := build/cubel
-BUF_IMAGE := bufbuild/buf:latest
-BUF_RUN := docker run --rm \
-	--volume "$(shell pwd):/workspace" \
-	--workdir /workspace \
-	--user "$(shell id -u):$(shell id -g)" \
-	--env HOME=/tmp \
-	$(BUF_IMAGE)
+# The whole program, with the web inside: target/release/cubel
+build: web
+	cargo build --release
 
-# Development mode - runs backend and frontend concurrently
-run:
-	@echo "Starting development environment..."
-	@mkdir -p $(DATA_DIR)
-	@echo "Starting backend server with frontend dev server..."
-	@trap 'echo "Stopping all processes..."; kill $$(jobs -p) 2>/dev/null; wait; exit' INT TERM; \
-	cd $(FRONTEND_DIR) && npm run dev & \
-	FRONTEND_PID=$$!; \
-	go run cmd/cubel/main.go & \
-	BACKEND_PID=$$!; \
-	wait $$BACKEND_PID $$FRONTEND_PID
+web: web/panel/node_modules
+	cd web/panel && npm run proto && npm run build
 
-restore:
-	@echo "Restoring seeded db for dev"
-	@mkdir -p $(DATA_DIR)
-	cp dev/cubel.db data/cubel.db || echo "No saved dev state, starting new db"
+web/panel/node_modules: web/panel/package-lock.json
+	cd web/panel && npm ci
+	@touch $@
 
-dev: clean restore run
+# The web on http://localhost:5173, which is made again at each change. The
+# panel has to be running on port 8080: cargo run
+dev: web/panel/node_modules
+	cd web/panel && npm run proto && npm run dev
 
-# Build and run with OIDC provider (Keycloak)
-dev-auth-%: clean
-	docker compose -f oidc/$*/docker-compose.yaml down -v --remove-orphans
-	@docker run --rm -v /tmp:/tmp alpine rm -rf /tmp/cubel
-	@echo "Building and running with OIDC provider..."
-	docker compose -f oidc/$*/docker-compose.yaml build --no-cache
-	docker compose -f oidc/$*/docker-compose.yaml up
-
-dev-docker: clean
-	docker compose down -v --remove-orphans
-	@docker run --rm -v /tmp:/tmp alpine rm -rf /tmp/cubel
-	@echo "Building and running with base compose..."
-	docker compose build --no-cache
-	docker compose up
-
-dev-docs:
-	cd docs/cubel && npm run dev
-	
-# Production build and run
-prod: build-frontend
-	@echo "Building for production..."
-	@mkdir -p $(DATA_DIR)
-	go build -o $(CUBEL_BIN) cmd/cubel/main.go
-
-# Build frontend for production
-build-frontend:
-	@echo "Building frontend..."
-	cd $(FRONTEND_DIR) && npm run build
-
-# Build backend with embedded frontend
-build: build-frontend
-	@echo "Building backend with embedded frontend..."
-	go build -o $(CUBEL_BIN) cmd/cubel/main.go
-
-# Build and push Docker image to :dev tag
-image:
-	@echo "Building and pushing Docker image..."
-	@bash scripts/build.sh
-
-# Build and push all module Docker images
-modules: gen
-	@echo "Building and pushing module images..."
-	@for dockerfile in docker/Dockerfile.*; do \
-		name=$$(basename $$dockerfile | sed 's/Dockerfile\.//'); \
-		if [ "$$name" != "cubel" ]; then \
-			echo "Building ghcr.io/joelpcm/cubel-$$name:latest..."; \
-			docker build -t "ghcr.io/joelpcm/cubel-$$name:latest" -f "$$dockerfile" . && \
-			echo "Pushing ghcr.io/joelpcm/cubel-$$name:latest..." && \
-			docker push "ghcr.io/joelpcm/cubel-$$name:latest"; \
-		fi \
-	done
-	@echo "Module builds complete!"
-
-# Build and push a specific module (e.g., make module-status, make module-geyser)
-module-%: gen
-	@if [ ! -f "docker/Dockerfile.$*" ]; then \
-		echo "Error: docker/Dockerfile.$* not found"; \
-		echo "Available modules:"; \
-		ls docker/Dockerfile.* 2>/dev/null | sed 's/docker\/Dockerfile\./  /g' | grep -v cubel; \
-		exit 1; \
-	fi
-	@echo "Building ghcr.io/joelpcm/cubel-$*:latest..."
-	@docker build -t "ghcr.io/joelpcm/cubel-$*:latest" -f "docker/Dockerfile.$*" .
-	@echo "Pushing ghcr.io/joelpcm/cubel-$*:latest..."
-	@docker push "ghcr.io/joelpcm/cubel-$*:latest"
-	@echo "Module $* build complete!"
-
-# Clean development data
-clean:
-	@echo "Cleaning development data..."
-	@if [ -d "$(DATA_DIR)" ]; then \
-		echo "Removing data directory..."; \
-		rm -rf $(DATA_DIR); \
-	fi
-	@if [ -d "$(DOCKER_DATA_DIR)" ]; then \
-		echo "Removing docker data directory..."; \
-		docker run --rm -v $(DOCKER_DATA_DIR):/tmp alpine sh -c 'rm -rf /tmp/*'; \
-	fi
-	@if [ -f "$(CUBEL_BIN)" ]; then \
-		echo "Removing backend binary..."; \
-		rm -f $(CUBEL_BIN); \
-	fi
-	@if [ -f "cubel.db" ]; then \
-		echo "Removing old database file..."; \
-		rm -f cubel.db; \
-	fi
-	@echo "Clean complete!"
-
-# Kill any orphaned dev processes
-kill-dev:
-	@echo "Killing orphaned development processes..."
-	@pkill -f "npm run dev" || true
-	@pkill -f "vite" || true
-	@pkill -f "go run cmd/cubel/main.go" || true
-	@pkill -f "cubel" || true
-	@echo "Cleanup complete!"
-
-# Install dependencies
-deps:
-	@echo "Installing Go dependencies..."
-	go mod download
-	@echo "Updating buf dependencies (using Docker)..."
-	$(BUF_RUN) dep update
-	@echo "Installing frontend dependencies..."
-	cd $(FRONTEND_DIR) && npm install
-
-# Run tests
-test:
-	@echo "Running Go tests..."
-	go test ./...
-
-# Format code
-fmt:
-	@echo "Formatting Go code..."
-	go fmt ./...
-	@echo "Formatting frontend code..."
-	cd $(FRONTEND_DIR) && npm run format
-
-# Lint code
-lint: proto-lint
-	@echo "Linting frontend code..."
-	cd $(FRONTEND_DIR) && npm run lint
-
-# Type check frontend
+# What CI looks at
 check:
-	@echo "Type checking frontend..."
-	cd $(FRONTEND_DIR) && npm run check
+	cd web/panel && npm run lint && npm run check
+	cargo fmt --all --check
+	cargo clippy --workspace --all-targets --locked -- -D warnings
+	cargo test --workspace --locked
 
-proto:
-	@echo "Generating protocol buffer code (using Docker)..."
-	$(BUF_RUN) generate
-	@echo "Proto generation complete!"
+# With real servers, in rootless Podman. It downloads several GB.
+test:
+	cargo test --test podman -- --ignored --nocapture
 
-proto-clean:
-	@echo "Cleaning generated proto files..."
-	rm -rf pkg/proto
-	rm -rf web/cubel/src/lib/proto
-	@echo "Proto files cleaned!"
+agent:
+	agent/build.sh
 
-proto-lint:
-	@echo "Linting proto files (using Docker)..."
-	$(BUF_RUN) lint || echo "Buf linting failed, but it's probably just missing comment documentation. Ignore it."
-	@echo "Proto linting complete!"
-
-gen: proto-clean proto
-
-proto-format:
-	@echo "Formatting proto files (using Docker)..."
-	$(BUF_RUN) format -w
-	@echo "Proto files formatted!"
-
-proto-breaking:
-	@echo "Checking for breaking changes (using Docker)..."
-	$(BUF_RUN) breaking --against '.git#branch=main'
-	@echo "Breaking change check complete!"
-
-# proto-install:
-# 	go install github.com/sudorandom/protoc-gen-connect-openapi@latest
-
-# Help
-help:
-	@echo "Available commands:"
-	@echo "  make dev            - Run in development mode (frontend + backend)"
-	@echo "  make build          - Build standalone binary with embedded frontend"
-	@echo "  make prod           - Build and run in production mode"
-	@echo "  make image          - Build and push Docker image to :dev tag"
-	@echo "  make dev-docker     - Build and run Docker container locally (no cache)"
-	@echo "  make dev-auth       - Build and run with OIDC provider (Keycloak)"
-	@echo "  make modules        - Build and push all module Docker images"
-	@echo "  make clean          - Remove data directory and build artifacts"
-	@echo "  make kill-dev       - Kill any orphaned dev processes"
-	@echo "  make deps           - Install all dependencies"
-	@echo "  make test           - Run tests"
-	@echo "  make fmt            - Format code"
-	@echo "  make lint           - Lint code"
-	@echo "  make check          - Type check frontend"
-	@echo "  make gen            - Clean and regenerate proto code (via Docker)"
-	@echo "  make proto          - Generate Go and TypeScript code from proto files (via Docker)"
-	@echo "  make proto-clean    - Remove all generated proto files"
-	@echo "  make proto-lint     - Lint proto files for style and correctness (via Docker)"
-	@echo "  make proto-format   - Format proto files (via Docker)"
-	@echo "  make proto-breaking - Check for breaking changes against main (via Docker)"
-	@echo "  make help           - Show this help message"
+docs:
+	cd docs/cubel && npm install && npm run dev

@@ -4,41 +4,61 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The same checks before publishing a version: release.yml.
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
-  check:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web/panel
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/panel/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run proto
+      - run: npm run lint
+      - run: npm run check
+      - run: npm run build
+      # The program carries it inside.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: web/panel/build
+          retention-days: 1
+
+  panel:
+    needs: web
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
         with:
-          go-version-file: go.mod
+          name: web
+          path: web/panel/build
+      - uses: ./.github/actions/tools
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
 
-      - uses: actions/setup-node@v4
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: shellcheck install.sh agent/build.sh
+      - run: python3 -m py_compile scripts/licenses.py
+      - uses: actions/setup-java@v5
         with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: web/cubel/package-lock.json
-
-      - name: Generate proto code
-        run: |
-          docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp \
-            --volume "${{ github.workspace }}:/workspace" --workdir /workspace \
-            bufbuild/buf:latest generate
-
-      - name: Frontend
-        working-directory: web/cubel
-        run: |
-          npm ci
-          npm run check
-          npm run build
-
-      - name: Backend
-        run: |
-          go vet ./...
-          go test ./...
-          go build -o /tmp/cubel ./cmd/cubel
+          distribution: temurin
+          java-version: 21
+      # The one in the repository is the one that its source gives.
+      - run: agent/build.sh && git diff --exit-code agent/agent.jar

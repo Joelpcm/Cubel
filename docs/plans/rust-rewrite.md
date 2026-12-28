@@ -1,6 +1,6 @@
 # Rewriting the backend in Rust
 
-Status: foundation in progress on `feat/rust-backend`. The Go backend stays in the
+Status: phase 1 done, phase 2 done except OIDC, on `feat/rust-backend`. The Go backend stays in the
 repository, and keeps being the one that is released, until the Rust one does
 everything it does.
 
@@ -66,3 +66,27 @@ Phase 12 is the first point where the Rust version can be released.
 2. Connection: no index, no heartbeat and no server of ours. The panel asks
    Modrinth, Mojang and the others directly. CurseForge needs the user's key.
 3. Platforms: only Linux (amd64 and arm64), because of rootless Podman.
+
+## Rulings while building
+
+- The protocol of DiscoPanel v3 lives in `crates/proto/proto`, so that the one of
+  the Go backend in `proto/` stays as it is until phase 12. Fields with secrets,
+  the messages of its database, its telemetry and the upload of support bundles
+  were removed.
+- Each method declares its permission in the protocol, and the panel does not
+  compile if one does not. `connect.rs` checks it before the service runs.
+- Settings only come from environment variables, with the names that Cubel already
+  used. `config.yaml` is not read: phase 12 must say so to who updates.
+- The database is a new file, `panel.db`. Phase 12 imports the old `cubel.db`,
+  whose passwords use bcrypt.
+- Unlike DiscoPanel: guessing is limited; nobody gives, takes or changes
+  permissions that they lack; an API token cannot create others or change
+  the password; sessions are kept hashed; and passwords cannot be turned off while
+  they are the only way in, instead of making everybody an administrator.
+
+## Pending
+
+- Phase 2: OIDC (`GetOIDCLoginURL` and its two pages), and allowing passwords to be
+  turned off when it works.
+- Phase 3: who owns a task or a module (`Accounts::admit` refuses them until then)
+  and the servers in the permission matrix.

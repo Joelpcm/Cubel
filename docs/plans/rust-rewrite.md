@@ -83,10 +83,41 @@ Phase 12 is the first point where the Rust version can be released.
   permissions that they lack; an API token cannot create others or change
   the password; sessions are kept hashed; and passwords cannot be turned off while
   they are the only way in, instead of making everybody an administrator.
+- The first account needs a setup code that the panel writes in its log. Without
+  it, whoever found a new panel first would own it. It is asked again after using
+  the recovery key.
+- No images of our own: servers run in the official `eclipse-temurin` ones. The
+  version of Java comes from Mojang, and only a known one can be chosen.
+- The console is a pipe inside the container, not its input: attaching to the
+  input and leaving closes it, which would end the server when the panel restarts.
+  RCON is not needed, so it is off unless somebody wants it for other programs.
+- Each server has its own network (pasta), so it sees the real address of players
+  and cannot reach other containers. Phase 10 must connect modules through the
+  ports of the machine.
+- Options of Docker that open doors to the machine (`privileged`, devices,
+  capabilities, network mode...) are gone. Additional folders are only for
+  administrators. The user and group of the server, JMX and installers from any
+  address are gone too.
+- Changing settings does not restart a running server, which would throw players
+  out: it is marked as needing a restart.
+- What is installed is written in the database, not in the folder of the server,
+  where a plugin could change it.
+- The owner accepts the licence of Minecraft. DiscoPanel accepted it for them.
+- Loaders without a trustworthy source of files (Spigot and CraftBukkit builds of
+  others) or abandoned (Magma, CatServer...) are shown as not installable. `Custom`
+  runs any jar that the owner uploads.
+
+## Checked for real
+
+`cargo test --test podman -- --ignored --nocapture` installs, starts, commands and
+stops real servers. On 2026-12-28 these passed: Vanilla 1.21.11 and 1.8.9; Paper,
+Folia, Purpur and Fabric 1.21.11; Quilt, NeoForge and Forge 1.21.1; NeoForge and
+Forge 1.20.1; Forge 1.12.2.
 
 ## Pending
 
-- Phase 2: OIDC (`GetOIDCLoginURL` and its two pages), and allowing passwords to be
-  turned off when it works.
-- Phase 3: who owns a task or a module (`Accounts::admit` refuses them until then)
-  and the servers in the permission matrix.
+- Who owns a task or a module (`Accounts::admit` refuses them until phases 7 and 10).
+- Settings that are kept but do nothing yet: icon, operators, white list, commands
+  on events, pause and stop when empty, proxy, Doctor, modpacks.
+- Lists of versions of each loader, to choose instead of typing.
+- Hybrids with a published source: Arclight, Mohist, Youer, Banner, Ketting.

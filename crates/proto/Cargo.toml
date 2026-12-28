@@ -1,0 +1,19 @@
+[package]
+name = "cubel-proto"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+description = "Messages of the Cubel API"
+publish = false
+
+[dependencies]
+pbjson = "0.9.0"
+pbjson-types = "0.9.0"
+prost = "0.14.6"
+serde = "1"
+
+[build-dependencies]
+pbjson-build = "0.9.0"
+prost = "0.14.6"
+prost-build = "0.14.6"
+prost-types = "0.14.6"

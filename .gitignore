@@ -435,3 +435,6 @@ tmp/
 dev/bug-analysis/
 .direnv/
 result
+
+# Rust
+/target/

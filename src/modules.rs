@@ -61,6 +61,8 @@ struct Seen {
     fingerprint: String,
     problem: String,
     failures: VecDeque<Instant>,
+    /// It went down with its server, so it comes back with it.
+    along: bool,
 }
 
 impl Live {
@@ -1021,9 +1023,26 @@ impl Modules {
                     self.remove(&module).await?;
                     continue;
                 }
-                Event_::ServerStart if module.auto_start => self.start_alone(&module),
-                Event_::ServerStop if module.follow_server_lifecycle && !module.detached => {
-                    let _ = self.stop(&module.id);
+                Event_::ServerStart => {
+                    let live = self.live(&module.id);
+                    let along = std::mem::take(&mut live.seen.lock().along);
+                    if along || module.auto_start {
+                        let (modules, module) = (self.clone(), module.clone());
+                        tokio::spawn(async move {
+                            // The server may be back before the module has ended.
+                            if live.status() == Status::Stopping {
+                                live.reach(DOWN).await;
+                            }
+                            if !SERVER_DOWN.contains(&modules.servers.status(&module.server_id)) {
+                                modules.start_alone(&module);
+                            }
+                        });
+                    }
+                }
+                Event_::ServerStop
+                    if module.follow_server_lifecycle && !module.detached && self.stop(&module.id).is_ok() =>
+                {
+                    self.live(&module.id).seen.lock().along = true;
                 }
                 _ => {}
             }

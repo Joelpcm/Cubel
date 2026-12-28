@@ -127,6 +127,33 @@ async fn a_module_goes_along_with_its_server() {
 }
 
 #[tokio::test]
+async fn a_module_comes_back_when_its_server_restarts() {
+    let panel = Panel::with(config::Accounts::default(), &mojang().await).await;
+    let admin = panel.admin().await;
+    let server = create(&panel, &admin, json!({})).await;
+    let made = panel.ok(&admin, "ModuleService/CreateModuleTemplate", template()).await["template"].clone();
+    // It does not start by itself: somebody started it.
+    let body = json!({ "serverId": server, "templateId": made["id"], "followServerLifecycle": true,
+        "envOverrides": { "KEY": "secret" } });
+    let module = panel.ok(&admin, "ModuleService/CreateModule", body).await["module"].clone();
+    let id = module["id"].as_str().unwrap();
+    panel.ok(&admin, "ServerService/StartServer", json!({ "id": server })).await;
+    wait(&panel, &admin, &server, "STARTING").await;
+    panel.ok(&admin, "ModuleService/StartModule", json!({ "id": id })).await;
+    become_status(&panel, &admin, id, "RUNNING").await;
+    panel.ok(&admin, "ServerService/RestartServer", json!({ "id": server })).await;
+    // The server is back before the module has ended.
+    become_status(&panel, &admin, id, "STOPPING").await;
+    become_status(&panel, &admin, id, "RUNNING").await;
+    // One that was off stays so.
+    panel.ok(&admin, "ModuleService/StopModule", json!({ "id": id })).await;
+    become_status(&panel, &admin, id, "STOPPED").await;
+    panel.ok(&admin, "ServerService/RestartServer", json!({ "id": server })).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    become_status(&panel, &admin, id, "STOPPED").await;
+}
+
+#[tokio::test]
 async fn a_module_does_not_give_more_permissions() {
     let panel = Panel::with(config::Accounts::default(), &mojang().await).await;
     let admin = panel.admin().await;

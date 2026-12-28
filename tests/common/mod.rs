@@ -115,6 +115,10 @@ impl Engine for Fake {
     }
 
     async fn stop(&self, name: &str, _: Duration) -> anyhow::Result<()> {
+        // Slower than the servers.
+        if name.starts_with("cubel-module-") {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
         self.ends(name, 137);
         Ok(())
     }

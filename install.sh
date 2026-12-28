@@ -253,9 +253,11 @@ if [ -f "$program" ] && [ -f "$program.new" ] && [ -f "$data/panel.db" ]; then
   say "Updating from $("$program" --version) to $new"
   as_user systemctl --user stop cubel.service
   kept="$data/before-update"
-  rm -rf "$kept"
-  mkdir -m 700 "$kept"
-  cp -a "$data"/panel.db* "$kept/"
+  # As its user: root would follow the links that a panel taken over left.
+  as_user rm -rf "$kept"
+  as_user mkdir -m 700 "$kept"
+  # shellcheck disable=SC2016
+  as_user sh -c 'cp -a "$1"/panel.db* "$2/"' - "$data" "$kept"
   cp -a "$program" "$program.old"
 fi
 [ ! -f "$program.new" ] || mv "$program.new" "$program"
@@ -266,8 +268,8 @@ if ! healthy; then
   [ -n "$kept" ] || fail "Cubel did not start. What it says is above."
   say "The new version does not work: going back to the one there was"
   as_user systemctl --user stop cubel.service || true
-  rm -f "$data"/panel.db*
-  cp -a "$kept"/panel.db* "$data/"
+  # shellcheck disable=SC2016
+  as_user sh -c 'rm -f "$1"/panel.db*; cp -a "$2"/panel.db* "$1/"' - "$data" "$kept"
   mv "$program.old" "$program"
   as_user systemctl --user restart cubel.service
   healthy || fail "it does not start either. See:  journalctl _SYSTEMD_USER_UNIT=cubel.service"

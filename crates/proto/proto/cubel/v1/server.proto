@@ -534,6 +534,7 @@ message PerformanceFinding {
   bool dismissed = 8; // hidden by the user until the finding changes
   int64 action_log_start_ms = 9; // ledger window start for View Logs, 0 when none
   string epoch = 10; // content version, dismissals expire when it changes
+  bool can_undo = 11; // UndoRepair puts the mods as they were
 }
 
 // The health check findings

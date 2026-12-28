@@ -18,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/5_proxy.sql"),
     include_str!("migrations/6_health.sql"),
     include_str!("migrations/7_modules.sql"),
+    include_str!("migrations/8_doctor.sql"),
 ];
 
 pub struct Db(Mutex<Connection>);

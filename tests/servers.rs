@@ -55,12 +55,14 @@ async fn a_server_is_installed_started_commanded_and_stopped() {
     let mut found = json!({});
     for _ in 0..100 {
         found = panel.ok(&admin, "ServerService/GetServerMetricsHistory", body.clone()).await;
-        if found["samples"][0]["tps"].is_number() {
+        // The first one may be from before the agent spoke.
+        found = found["samples"].as_array().and_then(|all| all.last()).cloned().unwrap_or_default();
+        if found["tps"].is_number() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert_eq!((&found["samples"][0]["tps"], &found["samples"][0]["heapUsedMb"]), (&json!(19.5), &json!(1024.0)));
+    assert_eq!((&found["tps"], &found["heapUsedMb"]), (&json!(19.5), &json!(1024.0)));
     let report = async || panel.ok(&admin, "ServerService/GetServerPerformanceReport", body.clone()).await;
     assert_eq!(report().await["findings"][0]["id"], "ok");
     let hide = json!({ "id": id, "findingId": "ok" });

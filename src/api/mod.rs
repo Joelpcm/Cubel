@@ -14,7 +14,7 @@ mod tasks;
 mod users;
 mod ws;
 
-pub(crate) use mods::folder_of;
+pub(crate) use files::explain;
 
 use crate::{
     accounts::Accounts, connect, faces::Faces, modules::Modules, oidc, proxy::Proxy, servers::Servers, tasks::Tasks,

@@ -5,6 +5,7 @@ use std::io::{Read, Seek};
 use zip::ZipArchive;
 
 const MOST: u64 = 1 << 20;
+const MOST_INNER: u64 = 64 << 20;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct About {
@@ -44,6 +45,52 @@ pub fn about(jar: impl Read + Seek) -> Option<About> {
         about.version = version.map(|version| version.trim().to_owned()).unwrap_or_default();
     }
     Some(about)
+}
+
+/// Every mod that a jar brings, also inside of other jars that it carries.
+pub fn provides(jar: impl Read + Seek) -> Vec<String> {
+    let mut found = Vec::new();
+    inner(jar, &mut found, 0);
+    found
+}
+
+fn inner(jar: impl Read + Seek, found: &mut Vec<String>, depth: usize) {
+    let Ok(mut zip) = ZipArchive::new(jar) else { return };
+    let mut text = |name: &str| {
+        let mut out = String::new();
+        zip.by_name(name).ok()?.take(MOST).read_to_string(&mut out).ok()?;
+        Some(out)
+    };
+    let json = |raw: String| serde_json::from_str::<Value>(&raw.replace(['\n', '\r', '\t'], " ")).ok();
+    let mut add = |id: &Value| found.extend(id.as_str().map(str::to_owned));
+    if let Some(own) = text("fabric.mod.json").and_then(json) {
+        add(&own["id"]);
+        own["provides"].as_array().into_iter().flatten().for_each(&mut add);
+    }
+    if let Some(own) = text("quilt.mod.json").and_then(json) {
+        let own = &own["quilt_loader"];
+        add(&own["id"]);
+        let more = own["provides"].as_array().into_iter().flatten();
+        more.for_each(|one| add(if one.is_string() { one } else { &one["id"] }));
+    }
+    for file in ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"] {
+        let own = text(file).and_then(|raw| toml::from_str::<Value>(&raw).ok());
+        own.iter().flat_map(|own| own["mods"].as_array()).flatten().for_each(|one| add(&one["modId"]));
+    }
+    if let Some(own) = text("plugin.yml").or_else(|| text("paper-plugin.yml")).and_then(|raw| plugin(&raw)) {
+        found.push(own.name);
+    }
+    if depth == 2 {
+        return;
+    }
+    let names: Vec<_> =
+        (0..zip.len()).filter_map(|at| Some(zip.by_index(at).ok()?.name().ok()?.into_owned())).collect();
+    for name in names.into_iter().filter(|name| name.ends_with(".jar")).take(200) {
+        let mut raw = Vec::new();
+        if zip.by_name(&name).is_ok_and(|file| file.take(MOST_INNER).read_to_end(&mut raw).is_ok()) {
+            inner(std::io::Cursor::new(raw), found, depth + 1);
+        }
+    }
 }
 
 /// The version of Minecraft that the jar of a server carries.

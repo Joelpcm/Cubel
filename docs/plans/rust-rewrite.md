@@ -177,6 +177,17 @@ Phase 12 is the first point where the Rust version can be released.
 - Cubel writes the key that Geyser and Floodgate share, and installs Floodgate and
   ViaVersion in the server. It turns off `enforceSecureProfile`, which Bedrock players
   cannot meet, unless the owner chose it.
+- The Doctor acts when a server with mods fails before being ready. It reads what the
+  loader says, installs from Modrinth what is missing (what the author of the mod
+  declares, or a mod with more than 100,000 downloads; and only if the file is really
+  the mod that was asked for), and turns off, never deletes, what fails.
+- It does not turn off a mod that may have things in the world, because the game would
+  remove them: only those put after the last time that the server worked, those only
+  for players, or any if there is no world yet. In the rest it only gives advice.
+- If its repair does not help, it leaves everything as it was. The owner can undo it,
+  and then it does not do the same again.
+- A server that ends without an error before being ready has failed: Fabric, Forge and
+  NeoForge do so when a mod breaks.
 
 ## Checked for real
 
@@ -188,12 +199,12 @@ passed on Paper 1.21.11 and Vanilla 1.8.9. The proxy started, froze and woke a P
 1.21.11, which saw the real address of the player. The agent, health and completion
 passed on all of those loaders. Geyser with Floodgate, BlueMap and playit started next
 to a Paper 1.21.11, but nobody has joined from Bedrock, and playit only had a wrong
-key. CurseForge is only
+key. The Doctor repaired
+Fabric 1.21.11, Quilt and NeoForge 1.21.1 and Forge 1.20.1. CurseForge is only
 tested against a fake one, because a key is needed.
 
 ## Pending
 
 - A task on the event of deleting a server may not run: the server is gone first.
-- Settings that are kept but do nothing yet: Doctor.
 - Lists of versions of each loader, to choose instead of typing.
 - Hybrids with a published source: Arclight, Mohist, Youer, Banner, Ketting.

@@ -1,6 +1,7 @@
 //! Advice about how a server is doing, in plain words.
 
 use crate::{
+    doctor::{Incident, Outcome},
     proto::{
         FindingSource as Source, MetricsSample, PerformanceFinding, PerformanceSeverity as Severity, Server,
         ServerAction,
@@ -39,6 +40,8 @@ pub struct View<'a> {
     pub crashes: &'a [ServerAction],
     /// The last crash report of the game.
     pub report: Option<&'a str>,
+    /// The last time that it did not start and what was done.
+    pub doctor: Option<&'a Incident>,
     /// When the last backup was made.
     pub backup: Option<i64>,
     pub now: i64,
@@ -65,7 +68,9 @@ impl Found {
 pub fn look(view: &View) -> Vec<PerformanceFinding> {
     let (server, settings) = (view.server, view.settings);
     let mut found = Found(Vec::new());
-    crashes(view, &mut found);
+    if !doctor(view, &mut found) {
+        crashes(view, &mut found);
+    }
 
     let ticking: Vec<&MetricsSample> = view.samples.iter().filter(|one| one.tps > 0.0 && one.players > 0).collect();
     if ticking.len() >= 12 {
@@ -159,6 +164,44 @@ pub fn look(view: &View) -> Vec<PerformanceFinding> {
     found.0
 }
 
+/// What the Doctor says. Whether it explains the last failure.
+fn doctor(view: &View, found: &mut Found) -> bool {
+    let Some(own) = view.doctor.filter(|own| own.outcome != Outcome::Undone) else { return false };
+    let done: Vec<_> = own.steps.iter().map(|step| step.what.clone()).collect();
+    let (severity, title, detail, action) = match own.outcome {
+        // It started by itself or because of the owner.
+        Outcome::Repaired if done.is_empty() || own.changed < view.now - 7 * DAY => return false,
+        Outcome::Repaired => (
+            Severity::Info,
+            "The Doctor repaired the server",
+            "It did not start because of its mods. Check that everything is as you want: it can be undone.".to_owned(),
+            done.join("; "),
+        ),
+        Outcome::GaveUp => (
+            Severity::Critical,
+            "The server does not start",
+            own.advice.join(". "),
+            if done.is_empty() { String::new() } else { format!("It was tried and undone: {}", done.join("; ")) },
+        ),
+        _ => (Severity::Warning, "The Doctor is repairing the server", String::new(), done.join("; ")),
+    };
+    found.0.push(PerformanceFinding {
+        id: "doctor".into(),
+        severity: severity as i32,
+        title: title.into(),
+        detail,
+        source: Source::CrashDoctor as i32,
+        evidence: own.causes.clone(),
+        action,
+        action_log_start_ms: own.opened * 1000 - 60_000,
+        epoch: own.changed.to_string(),
+        can_undo: own.can_undo(),
+        ..Default::default()
+    });
+    let last = view.crashes.last().and_then(|last| last.timestamp.as_ref()).map_or(0, |at| at.seconds);
+    last <= own.changed
+}
+
 fn crashes(view: &View, found: &mut Found) {
     let Some(last) = view.crashes.last() else { return };
     let mut evidence = vec![format!("{} times in the last day; the last one, {}", view.crashes.len(), last.message)];
@@ -215,6 +258,7 @@ mod tests {
             samples: &samples,
             crashes: &[],
             report: None,
+            doctor: None,
             backup: None,
             now,
         };
@@ -238,6 +282,7 @@ mod tests {
             samples: &[],
             crashes: std::slice::from_ref(&crash),
             report: Some(report),
+            doctor: None,
             backup: None,
             now,
         };

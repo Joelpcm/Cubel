@@ -63,6 +63,14 @@ service ModService {
       object_id_field: "server_id"
     };
   }
+  // Put the mods as they were before the last repair of the Doctor
+  rpc UndoRepair(UndoRepairRequest) returns (UndoRepairResponse) {
+    option (cubel.options.v1.perm) = {
+      resource: RESOURCE_TYPE_MODS
+      action: ACTION_TYPE_UPDATE
+      object_id_field: "server_id"
+    };
+  }
 }
 
 // Server mods request
@@ -168,4 +176,14 @@ message DeleteModRequest {
 // Deletion confirmation
 message DeleteModResponse {
   string message = 1;
+}
+
+// Server whose repair is undone
+message UndoRepairRequest {
+  string server_id = 1;
+}
+
+// What was done, in words
+message UndoRepairResponse {
+  repeated string undone = 1;
 }

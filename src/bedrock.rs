@@ -2,9 +2,9 @@
 //! join it through Geyser with their own account.
 
 use crate::{
-    api::folder_of,
     catalog::Remote,
     install::{Progress, Sum},
+    mods::folder_of,
     proto::ModLoader,
     rooted::{Rooted, join},
     servers::{Record, Servers},

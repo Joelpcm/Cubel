@@ -9,6 +9,7 @@ use crate::{
     connect::{Code, Error, Result},
     crypto,
     db::{self, now},
+    doctor::{self, Verdict},
     engine::{Engine, HOME, Line, Mount, Port, Spec, Usage},
     events::{self, Event},
     health::{self, Inside},
@@ -16,7 +17,7 @@ use crate::{
     install::{Installed, Installer, Launch, Progress, Wanted, java_image, job_name},
     kept,
     metrics::{Metrics, STEP},
-    modules,
+    mods, modules,
     packs::{self, Packs},
     ping, players,
     proto::{
@@ -64,6 +65,8 @@ const AGENT: &[u8] = include_bytes!("../agent/agent.jar");
 /// Where a container sees the agent and the folder where it writes.
 const AGENT_THERE: &str = "/cubel/agent.jar";
 const RUN_THERE: &str = "/cubel/run";
+/// What the panel says just before the game does.
+const BEGINS: &str = "starting with Java ";
 const DEFAULTS: &str = "servers.defaults";
 
 /// What is kept of a server.
@@ -136,6 +139,7 @@ pub struct Servers {
     run: PathBuf,
     agent: PathBuf,
     pub metrics: Metrics,
+    pub(crate) mods: Arc<Mutex<mods::Known>>,
     live: Mutex<HashMap<String, Arc<Live>>>,
     events: broadcast::Sender<Event>,
     routing: RwLock<Arc<Routing>>,
@@ -468,6 +472,7 @@ impl Servers {
             run,
             agent,
             metrics: Metrics::default(),
+            mods: Arc::default(),
             live,
             events,
             routing,
@@ -789,12 +794,7 @@ impl Servers {
         let since = now() - 24 * 3600;
         crashes
             .retain(|one| kinds.contains(&one.kind()) && one.timestamp.as_ref().is_some_and(|at| at.seconds > since));
-        let report = self.files(id).ok().and_then(|files| {
-            let all = files.entries("crash-reports").ok()?;
-            let last = all.into_iter().filter(|one| one.file && one.modified > since).max_by_key(|one| one.modified)?;
-            let raw = files.read(&format!("crash-reports/{}", last.name), 4 << 20).ok()?;
-            Some(String::from_utf8_lossy(&raw).into_owned())
-        });
+        let report = self.report(id, since);
         let backup = self.accounts.db.with(|tx| {
             tx.query_row("SELECT max(created_at) FROM backups WHERE server_id = ?1", [id], |row| row.get(0))
         })?;
@@ -804,6 +804,7 @@ impl Servers {
             samples: &self.metrics.recent(id, 600),
             crashes: &crashes,
             report: report.as_deref(),
+            doctor: doctor::state(&self.accounts.db, id).incident.as_ref(),
             backup,
             now: now(),
         });
@@ -861,7 +862,7 @@ impl Servers {
     }
 
     /// Write a command in the console.
-    pub async fn command(&self, id: &str, command: &str) -> Result<()> {
+    pub async fn command(self: &Arc<Self>, id: &str, command: &str) -> Result<()> {
         let command = command.trim();
         let command = command.strip_prefix('/').unwrap_or(command);
         if command.is_empty() || command.len() > MOST_COMMAND || command.chars().any(char::is_control) {
@@ -871,8 +872,12 @@ impl Servers {
         if !UP.contains(&live.status()) {
             return Err(not_now("the server is not running"));
         }
-        self.rouse(id).await?;
         live.write(entry(chrono::Utc::now().timestamp_millis(), "command", "info", command.to_owned()));
+        if command == "stop" {
+            // So that nobody takes it for a failure.
+            return self.stop(id);
+        }
+        self.rouse(id).await?;
         self.engine.input(&container(id), command).await.map_err(|error| {
             tracing::warn!("command for {id}: {error:#}");
             Error::new(Code::Unavailable, "the console of the server does not answer")
@@ -978,7 +983,7 @@ impl Servers {
             save(tx, &kept)
         })?;
         self.engine.pull(&spec.image, &progress).await?;
-        live.say("info", format!("starting with Java {}", installed.java));
+        live.say("info", format!("{BEGINS}{}", installed.java));
         self.engine.run(&spec).await?;
         {
             let mut seen = live.seen.lock();
@@ -1165,19 +1170,40 @@ impl Servers {
             seen.behind.clear();
         }
         self.tell(&id, Kind::ServerStop, BTreeMap::new());
-        if live.status() == Status::Stopping || (state.exit_code == 0 && !state.out_of_memory) {
+        let status = live.status();
+        // Many loaders end without an error when a mod fails.
+        let good = state.exit_code == 0 && !state.out_of_memory && status != Status::Starting;
+        if status == Status::Stopping || good {
             live.say("info", "the server stopped");
             live.status.send_replace(Status::Stopped);
             return;
         }
         let why = if state.out_of_memory {
             "it needed more memory than it has".to_owned()
+        } else if state.exit_code == 0 {
+            "it ended before being ready".to_owned()
         } else {
             format!("it ended with the code {}", state.exit_code)
         };
         live.say("error", format!("the server failed: {why}"));
         let kind = if state.out_of_memory { ServerActionKind::ServerOom } else { ServerActionKind::ServerCrash };
         self.act(&id, "Cubel", kind, why);
+        if status == Status::Starting && !state.out_of_memory {
+            live.status.send_replace(Status::Error);
+            let verdict = doctor::treat(&self, &id, &self.last_words(&id, &live)).await;
+            match verdict {
+                Ok(Verdict::Again) => {
+                    live.say("info", "starting it again");
+                    if let Err(error) = self.start(&id) {
+                        live.say("error", error.message);
+                    }
+                    return;
+                }
+                Ok(Verdict::Hopeless) => return,
+                Ok(Verdict::Unknown) => {}
+                Err(error) => live.say("warn", format!("the Doctor could not look at it: {}", error.message)),
+            }
+        }
         let again = {
             let mut seen = live.seen.lock();
             seen.failures.retain(|at| at.elapsed() < RESTARTS_WITHIN);
@@ -1191,6 +1217,32 @@ impl Servers {
                 live.say("error", error.message);
             }
         }
+    }
+
+    /// What a server said since it was started, and its crash report.
+    fn last_words(&self, id: &str, live: &Live) -> String {
+        let (mut said, began) = {
+            let console = live.console.lock();
+            let first = console.iter().rposition(|line| line.source == "panel" && line.message.starts_with(BEGINS));
+            let first = first.unwrap_or(0);
+            let began = console.get(first).and_then(|line| line.timestamp).map_or(0, |at| at.seconds);
+            let lines = console.iter().skip(first).filter(|line| line.source == "server");
+            (lines.map(|line| line.message.as_str()).collect::<Vec<_>>().join("\n"), began)
+        };
+        if let Some(report) = self.report(id, began) {
+            said.push('\n');
+            said.push_str(&report);
+        }
+        said
+    }
+
+    /// The last crash report since then.
+    fn report(&self, id: &str, since: i64) -> Option<String> {
+        let files = self.files(id).ok()?;
+        let all = files.entries("crash-reports").ok()?;
+        let last = all.into_iter().filter(|one| one.file && one.modified >= since).max_by_key(|one| one.modified)?;
+        let raw = files.read(&format!("crash-reports/{}", last.name), 4 << 20).ok()?;
+        Some(String::from_utf8_lossy(&raw).into_owned())
     }
 
     fn read_line(&self, id: &str, live: &Live, (at, message): Line) {
@@ -1238,6 +1290,7 @@ impl Servers {
     fn healthy(&self, id: &str, live: &Live, from: &[Status], new: bool) -> bool {
         let changed = live.turn(from, Status::Running);
         if changed && new {
+            doctor::worked(self, id);
             self.tell(id, Kind::ServerHealthy, BTreeMap::new());
         }
         changed

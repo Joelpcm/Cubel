@@ -627,6 +627,20 @@ impl Catalog {
         Ok(None)
     }
 
+    /// The projects that a file needs, by its SHA-1, as its author says.
+    pub async fn needs_of(&self, sha1: &str) -> Result<Vec<String>> {
+        let query = [("algorithm", "sha1".to_owned())];
+        let own: modrinth::Version = self.modrinth(&format!("version_file/{sha1}"), &query).await?;
+        Ok(Version::from(own).needs)
+    }
+
+    /// The identifier of a mod by its short name, and how many downloaded it.
+    pub async fn known_mod(&self, name: &str) -> Result<(String, i64)> {
+        plain(name)?;
+        let own: modrinth::Project = self.modrinth(&format!("project/{name}"), &[]).await?;
+        Ok((own.id, own.downloads))
+    }
+
     /// Which of these files, by their SHA-1, are only for players.
     pub async fn only_for_players(&self, sums: &[String]) -> Result<HashSet<String>> {
         let mut found = HashSet::new();

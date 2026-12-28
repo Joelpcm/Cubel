@@ -393,3 +393,118 @@ async fn the_modules_of_cubel_run() {
     servers.delete(&server).await.unwrap();
     assert!(good);
 }
+
+fn jar(files: &[(&str, &str)]) -> Vec<u8> {
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, content) in files {
+        zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(content.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+/// It breaks servers and looks at how they are repaired. What the loaders say
+/// may change with their versions. `CUBEL_TEST=quilt` tries only that one.
+#[tokio::test]
+#[ignore = "it needs Podman, Internet and some minutes"]
+async fn the_doctor_repairs() {
+    use cubel::{doctor, proto::ModLoader as Loader};
+    let folder = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
+    let (accounts, servers, _) = panel(folder.path()).await;
+    let mut wrong = Vec::new();
+    for (loader, version) in [
+        (Loader::Fabric, "1.21.11"),
+        (Loader::Quilt, "1.21.1"),
+        (Loader::Neoforge, "1.21.1"),
+        (Loader::Forge, "1.20.1"),
+    ] {
+        if std::env::var("CUBEL_TEST").is_ok_and(|only| !loader.as_str_name().to_lowercase().ends_with(&only)) {
+            continue;
+        }
+        let toml = |id: &str, language: &str, needed: &str, mark: &str| {
+            let needs = match needed {
+                "" => String::new(),
+                other => format!(
+                    "[[dependencies.{id}]]\nmodId=\"{other}\"\n{mark}\nversionRange=\"[1,)\"\nordering=\"NONE\"\nside=\"BOTH\"\n"
+                ),
+            };
+            format!(
+                "modLoader=\"{language}\"\nloaderVersion=\"[1,)\"\nlicense=\"x\"\n[[mods]]\nmodId=\"{id}\"\nversion=\"1\"\n{needs}"
+            )
+        };
+        // One that needs another, and one that promises a class that it lacks.
+        let (needs, fails) = match loader {
+            Loader::Fabric | Loader::Quilt => (
+                jar(&[(
+                    "fabric.mod.json",
+                    r#"{"schemaVersion":1,"id":"needer","version":"1.0.0","depends":{"cloth-config":"*"}}"#,
+                )]),
+                jar(&[(
+                    "fabric.mod.json",
+                    r#"{"schemaVersion":1,"id":"badmod","version":"1.0.0","entrypoints":{"main":["bad.Mod"]}}"#,
+                )]),
+            ),
+            own => {
+                let (file, mark) = if own == Loader::Forge {
+                    ("META-INF/mods.toml", "mandatory=true")
+                } else {
+                    ("META-INF/neoforge.mods.toml", "type=\"required\"")
+                };
+                let needs = jar(&[(file, &toml("needer", "lowcodefml", "cloth_config", mark))]);
+                (needs, jar(&[(file, &toml("badmod", "javafml", "not_published_anywhere", mark))]))
+            }
+        };
+        let mut config =
+            Server { name: "a".into(), port: 25999, memory: 3072, mc_version: version.into(), ..Default::default() };
+        config.set_mod_loader(loader);
+        let chosen = [("eula", "true"), ("levelType", "flat"), ("viewDistance", "3")];
+        let id = servers.create(config, chosen.map(|(a, b)| (a.into(), b.into())).into()).unwrap().config.id;
+        let mods = servers.home(&id).join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        // Until it works, or the Doctor says that it cannot.
+        let settle = async |what: &str, good: bool| {
+            servers.start(&id).unwrap();
+            for _ in 0..300 {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let gave_up =
+                    doctor::state(&accounts.db, &id).incident.is_some_and(|own| own.outcome == doctor::Outcome::GaveUp);
+                if servers.status(&id) == Status::Running || (gave_up && servers.status(&id) == Status::Error) {
+                    break;
+                }
+            }
+            let mut said: Vec<_> = servers.console(&id, 0).0.into_iter().map(|line| line.message).collect();
+            let files: Vec<_> = std::fs::read_dir(&mods).unwrap().flatten().map(|file| file.file_name()).collect();
+            println!("{} {version}, {what}: {:?} {files:?}", loader.as_str_name(), servers.status(&id));
+            said.iter().filter(|line| line.starts_with("Doctor")).for_each(|line| println!("    {line}"));
+            let works = servers.status(&id) == Status::Running;
+            if works != good {
+                println!("{}", said.split_off(said.len().saturating_sub(60)).join("\n"));
+            }
+            servers.clear_console(&id);
+            if works {
+                servers.stop(&id).unwrap();
+                servers.reach(&id, &[Status::Stopped, Status::Error]).await;
+            }
+            works == good
+        };
+        std::fs::write(mods.join("needer.jar"), needs).unwrap();
+        let mut good = settle("needs another", true).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        std::fs::write(mods.join("badmod.jar"), &fails).unwrap();
+        good &= settle("a new one fails", true).await && mods.join("badmod.jar.disabled").exists();
+        let undone = doctor::undo(&servers, &id).await.unwrap();
+        good &= undone == ["badmod.jar is on"];
+        good &= settle("the owner wants it", false).await;
+        // Now it may have things in the world.
+        accounts.db.with(|tx| tx.execute("DELETE FROM doctor", [])).unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(86_400);
+        std::fs::File::options().write(true).open(mods.join("badmod.jar")).unwrap().set_modified(old).unwrap();
+        good &= settle("an old one fails", false).await && mods.join("badmod.jar").exists();
+        if !good {
+            wrong.push(loader.as_str_name());
+        }
+        servers.delete(&id).await.unwrap();
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}

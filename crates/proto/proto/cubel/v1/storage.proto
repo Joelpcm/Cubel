@@ -1265,6 +1265,8 @@ message Module {
   string problem = 48;
   // The access URLs with their values
   repeated string addresses = 49;
+  // What it is still doing, if it cannot be used in full yet
+  string doing = 50;
 }
 
 // Indexed modpack metadata

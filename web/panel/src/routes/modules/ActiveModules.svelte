@@ -302,6 +302,12 @@
 							{module.problem}
 						</p>
 					{/if}
+					{#if module.doing}
+						<p class="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground">
+							<Loader2 class="mt-0.5 size-3.5 shrink-0 animate-spin" />
+							{module.doing}
+						</p>
+					{/if}
 					{#if module.restartNeeded}
 						<button
 							class="mt-2 flex items-center gap-1.5 text-xs text-status-warn hover:underline"

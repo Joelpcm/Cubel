@@ -366,9 +366,45 @@ pub fn is_ours(template: &str) -> bool {
     [GEYSER, BLUEMAP, PLAYIT].contains(&template)
 }
 
+/// What a module is still doing before it can be used in full, from what it
+/// writes: the last lines first.
+pub fn doing<'a>(template: &str, mut lines: impl Iterator<Item = &'a str>) -> Option<String> {
+    if template != BLUEMAP {
+        return None;
+    }
+    lines.find_map(|line| {
+        if line.contains("maps are now all up-to-date") {
+            return Some(None);
+        }
+        if line.contains("Downloading '") || line.contains("Loading resources") {
+            return Some(Some("Getting ready: the map cannot be opened yet".to_owned()));
+        }
+        let (_, rest) = line.split_once("updating map '")?;
+        let (map, rest) = rest.split_once("': ")?;
+        let done = rest.split(['.', '%']).next()?;
+        let left = rest.split_once("(ETA: ").and_then(|(_, left)| left.strip_suffix(')'));
+        let left = left.map(|left| format!(", {left} left")).unwrap_or_default();
+        Some(Some(format!("Drawing the map {map}: {done}%{left}. What is not drawn yet looks black")))
+    })?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tells_how_much_of_the_map_is_drawn() {
+        let mut lines = vec!["[15:43:41 INFO] Loading resources..."];
+        let said = |lines: &[&str]| doing(BLUEMAP, lines.iter().rev().copied());
+        assert_eq!(said(&lines).unwrap(), "Getting ready: the map cannot be opened yet");
+        lines.push("[15:43:54 INFO] updating map 'overworld': 15.571% (ETA: 1.8 minutes)");
+        lines.push("[15:43:55 INFO] something else");
+        let drawing = "Drawing the map overworld: 15%, 1.8 minutes left. What is not drawn yet looks black";
+        assert_eq!(said(&lines).unwrap(), drawing);
+        assert_eq!(doing(GEYSER, lines.iter().rev().copied()), None);
+        lines.push("[15:44:52 INFO] Your maps are now all up-to-date!");
+        assert_eq!(said(&lines), None);
+    }
 
     #[test]
     fn writes_settings_by_groups() {

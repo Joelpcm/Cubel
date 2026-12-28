@@ -558,6 +558,11 @@ impl Modules {
         {
             let seen = live.seen.lock();
             shown.problem = seen.problem.clone();
+            if UP.contains(&live.status()) {
+                let console = live.console.lock();
+                let lines = console.iter().rev().map(|line| line.message.as_str());
+                shown.doing = recipes::doing(&module.template_id, lines).unwrap_or_default();
+            }
             shown.restart_needed =
                 UP.contains(&live.status()) && seen.fingerprint != Self::fingerprint(module, &template);
         }

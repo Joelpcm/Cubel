@@ -7,8 +7,8 @@ description: Make backups by hand or on a schedule, and restore them.
 
 In the **Backups** tab of the server:
 
-- **World**: only the worlds. Enough to undo a bad day in the game.
-- **Whole server**: everything except logs, with the version of Minecraft and of the modpack.
+- **Back up the world**: only the worlds. Enough to undo a bad day in the game.
+- **Back up everything**: the whole server except logs, with the version of Minecraft and of the modpack.
 
 It can be done while people play: Cubel tells the game to save everything and to stop writing until the copy ends. Folia has no order for that, so with it the backup warns that the world was in use.
 

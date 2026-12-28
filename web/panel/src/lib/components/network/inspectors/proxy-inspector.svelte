@@ -118,10 +118,10 @@
 			<span class="text-sm">
 				<span class="flex items-center gap-2 font-medium">
 					<Waypoints class="size-4 text-primary" />
-					Proxy routing
+					Addresses by name
 				</span>
 				<span class="mt-0.5 block text-xs font-normal text-muted-foreground">
-					Route servers and services by hostname on shared ports
+					Each server gets a name, such as survival.example.com, and all share one port
 				</span>
 			</span>
 			<Switch checked={draftEnabled} onCheckedChange={toggleEnabled} disabled={saving} />
@@ -130,7 +130,7 @@
 		{#if enabled && !running}
 			<p class="flex items-start gap-2 text-xs text-status-busy">
 				<TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
-				Routing is on but the proxy is not running yet
+				It is on, but not working yet
 			</p>
 		{/if}
 

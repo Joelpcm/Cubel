@@ -1,16 +1,12 @@
 import tailwindcss from '@tailwindcss/vite';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
-import { execSync } from 'child_process';
+import { readFileSync } from 'fs';
 
-// The version comes from the build, or from git when working on it
+// The version is the one of the program, that carries this web inside
 function getVersion() {
-	if (process.env.APP_VERSION) return process.env.APP_VERSION;
-	try {
-		return execSync('git describe --tags --always').toString().trim() || 'dev';
-	} catch {
-		return 'dev';
-	}
+	const found = readFileSync('../../Cargo.toml', 'utf8').match(/^version = "(.+)"/m);
+	return found ? `v${found[1]}` : 'dev';
 }
 
 export default defineConfig({

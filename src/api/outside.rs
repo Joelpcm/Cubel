@@ -59,7 +59,7 @@ const MEASURES: &[Measure] = &[
     ("tps", "gauge", "Ticks per second, of 20", |own| ticks(own, own.tps)),
     ("tick_milliseconds", "gauge", "Time that each tick takes, of 50", |own| ticks(own, own.mspt)),
     ("cpu_percent", "gauge", "Processor in use; 100 is a whole core", |own| Some(own.cpu_percent)),
-    ("memory_bytes", "gauge", "Memory in use", |own| Some(own.memory_usage as f64)),
+    ("memory_bytes", "gauge", "Memory in use", |own| Some((own.memory_usage << 20) as f64)),
     ("heap_bytes", "gauge", "Memory in use inside of Java", |own| agent(own, own.heap_used_mb * 1048576.0)),
     ("heap_max_bytes", "gauge", "Memory that Java may use", |own| agent(own, own.heap_max_mb * 1048576.0)),
     ("disk_bytes", "gauge", "Size of the folder of the server", |own| Some(own.disk_usage as f64)),

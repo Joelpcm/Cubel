@@ -33,7 +33,6 @@
 	let highlighted = $state<string | null>(null);
 	let categoryNav = $state<HTMLElement | null>(null);
 
-	let running = $derived(server.status === ServerStatus.RUNNING);
 	let stopped = $derived(server.status === ServerStatus.STOPPED);
 	let searching = $derived(searchQuery.trim().length > 0);
 
@@ -234,11 +233,7 @@
 					class="flex shrink-0 items-center gap-2 rounded-lg border border-status-busy/25 bg-status-busy/5 px-3 py-2 text-xs text-muted-foreground"
 				>
 					<AlertCircle class="size-3.5 shrink-0 text-status-busy" />
-					{#if running}
-						Read-only while the server runs. Stop it to make changes.
-					{:else}
-						Changes apply the next time the server starts.
-					{/if}
+					Changes apply the next time the server starts.
 				</p>
 			{/if}
 
@@ -266,7 +261,6 @@
 									<PropertyField
 										{form}
 										{prop}
-										locked={running}
 										highlighted={highlighted === prop.key}
 										onCopyLink={copyFieldLink}
 									/>

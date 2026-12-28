@@ -258,9 +258,11 @@
 			<div class="rounded-lg border border-dashed p-3">
 				<div class="flex items-center gap-2 text-sm font-medium">
 					<Globe class="size-4 text-muted-foreground" />
-					Proxy routing is off
+					Addresses by name are off
 				</div>
-				<p class="mt-1 text-xs text-muted-foreground">Enable the proxy to use hostnames</p>
+				<p class="mt-1 text-xs text-muted-foreground">
+					Turn them on in the settings of the network
+				</p>
 			</div>
 		</div>
 	{/if}

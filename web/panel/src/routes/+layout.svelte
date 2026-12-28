@@ -262,7 +262,9 @@
 </svelte:head>
 
 <ModeWatcher />
-<StatusBar />
+{#if sessionKey !== null}
+	<StatusBar />
+{/if}
 <PwaInstallPrompt />
 
 {#if standalone}

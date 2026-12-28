@@ -167,7 +167,7 @@
 	const sectionHeaders: Record<ConfigSection, { title: string; desc: string }> = {
 		general: {
 			title: 'General settings',
-			desc: 'Configure basic module settings and lifecycle behavior'
+			desc: 'Configure basic settings of the module, and when it starts'
 		},
 		configuration: {
 			title: 'Configuration',
@@ -614,7 +614,7 @@
 						</div>
 
 						<div class="space-y-3">
-							<h3 class="text-sm font-semibold">Lifecycle behavior</h3>
+							<h3 class="text-sm font-semibold">Start and stop</h3>
 							<div class="divide-y rounded-lg border bg-card">
 								<label class="flex cursor-pointer items-center justify-between gap-4 p-3">
 									<div>
@@ -629,19 +629,15 @@
 								</label>
 								<label class="flex cursor-pointer items-center justify-between gap-4 p-3">
 									<div>
-										<span class="text-sm font-medium">Follow server lifecycle</span>
-										<p class="text-xs text-muted-foreground">
-											Stop this module when the server stops
-										</p>
+										<span class="text-sm font-medium">Stop with the server</span>
+										<p class="text-xs text-muted-foreground">It stops when the server does</p>
 									</div>
 									<Switch bind:checked={followServerLifecycle} />
 								</label>
 								<label class="flex cursor-pointer items-center justify-between gap-4 p-3">
 									<div>
-										<span class="text-sm font-medium">Detached mode</span>
-										<p class="text-xs text-muted-foreground">
-											Run independently of the server lifecycle
-										</p>
+										<span class="text-sm font-medium">Keep it on without Cubel</span>
+										<p class="text-xs text-muted-foreground">It goes on when Cubel stops</p>
 									</div>
 									<Switch bind:checked={detached} />
 								</label>

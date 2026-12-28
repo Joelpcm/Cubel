@@ -20,12 +20,12 @@ export class PropertiesForm {
 		this.forServer = forServer;
 	}
 
-	// Keep hidden system properties editable in server mode
+	// Those that the panel decides are not for people
 	get visibleCategories(): PropertyCategory[] {
 		return this.categories
 			.map((cat) => ({
 				...cat,
-				properties: this.forServer ? cat.properties : cat.properties.filter((p) => !p.system)
+				properties: cat.properties.filter((p) => !p.system)
 			}))
 			.filter((cat) => cat.properties.length > 0);
 	}
@@ -118,6 +118,8 @@ export class PropertiesForm {
 
 	setValue(key: string, value: string | boolean) {
 		const strValue = typeof value === 'boolean' ? String(value) : value;
+		// Whoever writes something wants it to count
+		this.enabled.add(key);
 		this.values.set(key, strValue || null);
 	}
 

@@ -96,6 +96,12 @@ public final class Agent implements Runnable {
                     if (searches < 60 || searches % 30 == 0) {
                         search();
                     }
+                    if (ticks != null) {
+                        // What it takes to start says nothing of how it goes.
+                        since = System.nanoTime();
+                        round = 0;
+                        continue;
+                    }
                 } else {
                     long[] now = ticks.clone();
                     for (int at = 0; at < TICKS; at++) {

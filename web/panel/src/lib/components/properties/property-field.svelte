@@ -3,7 +3,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Switch } from '$lib/components/ui/switch';
 	import { Select, SelectContent, SelectItem, SelectTrigger } from '$lib/components/ui/select';
-	import { Link, CircleDot, Circle } from '@lucide/svelte';
+	import { Link, RotateCcw } from '@lucide/svelte';
 	import type { ServerProperty } from '$lib/proto/cubel/v1/properties_pb';
 	import type { PropertiesForm } from './properties-form.svelte';
 	import SettingRow from '$lib/components/app/setting-row.svelte';
@@ -25,7 +25,7 @@
 	let isEnabled = $derived(form.enabled.has(prop.key));
 	let isModified = $derived(form.modifiedKeys.has(prop.key));
 	let canToggle = $derived(!locked && !prop.required && !prop.system);
-	let inputDisabled = $derived(locked || prop.system || !isEnabled);
+	let inputDisabled = $derived(locked || prop.system);
 
 	let hint = $derived(
 		prop.defaultValue !== undefined && prop.defaultValue !== ''
@@ -39,7 +39,6 @@
 	controlId="{prop.key}-input"
 	label={prop.label}
 	description={prop.description}
-	envVar={prop.envVar}
 	{hint}
 	required={prop.required}
 	system={prop.system}
@@ -67,7 +66,7 @@
 			onValueChange={(value) => form.setValue(prop.key, value ?? '')}
 			disabled={inputDisabled}
 		>
-			<SelectTrigger id="{prop.key}-input" class="h-9 w-full {!isEnabled ? 'opacity-60' : ''}">
+			<SelectTrigger id="{prop.key}-input" class="h-9 w-full">
 				<span class="truncate">
 					{form.displayValue(prop) || 'Select...'}
 				</span>
@@ -86,24 +85,22 @@
 			placeholder={prop.defaultValue ?? ''}
 			oninput={(e) => form.setValue(prop.key, e.currentTarget.value)}
 			disabled={inputDisabled}
-			class="h-9 {!isEnabled ? 'opacity-60' : ''}"
+			class="h-9"
 		/>
 	{/if}
 
 	{#snippet actions()}
-		<button
-			class="rounded p-1 transition-colors
-				{canToggle ? 'cursor-pointer hover:bg-muted' : 'cursor-not-allowed opacity-40'}"
-			onclick={() => canToggle && form.toggle(prop.key, !isEnabled, prop)}
-			disabled={!canToggle}
-			title={isEnabled ? 'Click to unset (use default)' : 'Click to set a custom value'}
-		>
-			{#if isEnabled}
-				<CircleDot class="size-4 text-status-ok" />
-			{:else}
-				<Circle class="size-4 text-muted-foreground" />
-			{/if}
-		</button>
+		{#if canToggle && isEnabled}
+			<Button
+				variant="ghost"
+				size="icon"
+				class="size-6"
+				onclick={() => form.toggle(prop.key, false, prop)}
+				title="Back to the default"
+			>
+				<RotateCcw class="size-3" />
+			</Button>
+		{/if}
 		{#if onCopyLink}
 			<Button
 				variant="ghost"

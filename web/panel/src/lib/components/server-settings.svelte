@@ -483,7 +483,7 @@
 
 	function setDetached(checked: boolean) {
 		if (checked && proxied) {
-			notify.error('Proxied servers cannot run detached');
+			notify.error('A server reached by name needs Cubel on');
 			formData.detached = false;
 			return;
 		}
@@ -495,7 +495,7 @@
 
 	function setAutoStart(checked: boolean) {
 		if (formData.detached) {
-			notify.error('Detached servers cannot auto start');
+			notify.error('It already stays on without Cubel');
 			formData.autoStart = false;
 			return;
 		}
@@ -851,7 +851,7 @@
 							</div>
 							<p class="mt-0.5 text-xs text-muted-foreground">
 								{formData.detached
-									? 'Not available while detached'
+									? 'Not needed when it stays on without Cubel'
 									: 'Start this server when Cubel starts'}
 							</p>
 						</div>
@@ -871,15 +871,15 @@
 					>
 						<div class="min-w-0">
 							<div class="flex items-center gap-1.5">
-								<Label for="detached" class="text-sm font-medium">Detached</Label>
+								<Label for="detached" class="text-sm font-medium">Keep it on without Cubel</Label>
 								{#if fieldDirty('detached')}
 									<span class="size-1.5 rounded-full bg-status-busy" title="Unsaved change"></span>
 								{/if}
 							</div>
 							<p class="mt-0.5 text-xs text-muted-foreground">
 								{proxied
-									? 'Not available for proxied servers'
-									: 'Keep the container running when Cubel stops'}
+									? 'Only for a server with a port of its own'
+									: 'The server goes on when Cubel stops'}
 							</p>
 						</div>
 						<Switch

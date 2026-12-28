@@ -152,8 +152,8 @@
 			return;
 		}
 
-		if (newUserForm.password.length < 8) {
-			notify.error('Password must be at least 8 characters');
+		if (newUserForm.password.length < 10) {
+			notify.error('Password must be at least 10 characters');
 			return;
 		}
 
@@ -629,7 +629,7 @@
 					id="new-password"
 					type="password"
 					bind:value={newUserForm.password}
-					placeholder="Minimum 8 characters"
+					placeholder="At least 10 characters"
 					required
 				/>
 				<p class="text-xs text-muted-foreground">The user can change their password later</p>

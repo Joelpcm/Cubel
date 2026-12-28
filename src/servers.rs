@@ -692,7 +692,7 @@ impl Servers {
             server.container_id = container(&server.id);
             server.cpu_cores = std::thread::available_parallelism().map_or(1, |cores| cores.get() as i32);
             server.cpu_percent = seen.usage.cpu_percent;
-            server.memory_usage = seen.usage.memory as i64;
+            server.memory_usage = (seen.usage.memory >> 20) as i64;
             server.cpu_throttle_percent = seen.usage.throttled_percent;
             if let Some(inside) = &seen.inside {
                 let mega = f64::from(1 << 20);

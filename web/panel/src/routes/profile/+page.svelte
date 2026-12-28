@@ -178,8 +178,8 @@
 			return;
 		}
 
-		if (passwordForm.newPassword.length < 8) {
-			notify.error('New password must be at least 8 characters');
+		if (passwordForm.newPassword.length < 10) {
+			notify.error('New password must be at least 10 characters');
 			return;
 		}
 
@@ -303,7 +303,7 @@
 								bind:value={passwordForm.newPassword}
 								required
 								disabled={saving}
-								placeholder="Minimum 8 characters"
+								placeholder="At least 10 characters"
 							/>
 						</div>
 
@@ -342,7 +342,7 @@
 
 		<SectionCard
 			title="API tokens"
-			description="Programmatic access tokens that inherit your identity and permissions"
+			description="For programs of yours: each token can do what you can. Prometheus reads /metrics with one"
 		>
 			{#snippet action()}
 				<Button onclick={() => (showCreateTokenDialog = true)} size="sm">
@@ -359,7 +359,7 @@
 				<EmptyState
 					icon={KeyRound}
 					title="No API tokens"
-					description="Create a token to authenticate with the Cubel API from scripts and tools."
+					description="Create one to use Cubel from a script, or to let Prometheus and Grafana read /metrics."
 				/>
 			{:else}
 				<div class="overflow-hidden rounded-lg border">

@@ -108,6 +108,7 @@
 
 	let formData = $state<CreateServerRequest>(
 		create(CreateServerRequestSchema, {
+			modLoader: ModLoader.VANILLA,
 			port: 25565,
 			maxPlayers: 20,
 			memory: 2048,
@@ -297,7 +298,7 @@
 		selectedVersionId = '';
 		autoName.clear();
 		autoDesc.clear();
-		formData.modLoader = ModLoader.UNSPECIFIED;
+		formData.modLoader = ModLoader.VANILLA;
 		formData.mcVersion = latestVersion || '';
 		formData.dockerImage = '';
 		formData.memory = 2048;
@@ -346,7 +347,7 @@
 			rpcClient.server.discardServerImport({ importId: imported.importId }).catch(() => {});
 			imported = null;
 			autoName.clear();
-			formData.modLoader = ModLoader.UNSPECIFIED;
+			formData.modLoader = ModLoader.VANILLA;
 			formData.mcVersion = latestVersion || '';
 			formData.memory = 2048;
 		}
@@ -1004,7 +1005,7 @@
 			</SectionCard>
 
 			<SectionCard
-				title="Lifecycle"
+				title="Startup"
 				description="When the server starts and stops"
 				contentClass="grid gap-3 sm:grid-cols-3"
 			>
@@ -1016,7 +1017,7 @@
 						<Switch bind:checked={formData.startImmediately} disabled={loading} />
 					</span>
 					<span class="text-xs font-normal text-muted-foreground">
-						Boot the server right after creation
+						Start it as soon as it is created
 					</span>
 				</label>
 
@@ -1024,13 +1025,13 @@
 					class="flex cursor-pointer flex-col gap-1.5 rounded-lg border p-3 text-sm transition-colors hover:bg-accent/30"
 				>
 					<span class="flex items-center justify-between gap-2">
-						<span class="font-medium">Detached mode</span>
+						<span class="font-medium">Keep it on without Cubel</span>
 						<Switch
 							bind:checked={formData.detached}
 							disabled={loading || useProxyMode}
 							onCheckedChange={(checked) => {
 								if (checked && useProxyMode) {
-									notify.error('Cannot detach proxied servers');
+									notify.error('A server reached by name needs Cubel on');
 									formData.detached = false;
 									return;
 								}
@@ -1042,7 +1043,7 @@
 						/>
 					</span>
 					<span class="text-xs font-normal text-muted-foreground">
-						Keeps running when Cubel stops. Not available for proxied servers.
+						It goes on when Cubel stops. Only for a server with a port of its own.
 					</span>
 				</label>
 
@@ -1056,7 +1057,7 @@
 							disabled={loading || formData.detached}
 							onCheckedChange={(checked) => {
 								if (formData.detached) {
-									notify.error('Cannot enable auto-start for detached servers');
+									notify.error('It already stays on without Cubel');
 									formData.autoStart = false;
 									return;
 								}
@@ -1065,7 +1066,7 @@
 						/>
 					</span>
 					<span class="text-xs font-normal text-muted-foreground">
-						Starts with Cubel{formData.detached ? '. Disabled for detached servers.' : '.'}
+						Starts with Cubel{formData.detached ? '. Not needed when it stays on without it.' : '.'}
 					</span>
 				</label>
 			</SectionCard>

@@ -29,7 +29,7 @@
 
 <ConfirmDialog
 	bind:open
-	title="Turn off proxy routing?"
+	title="Turn off addresses by name?"
 	description="Addresses by name stop working, and with them waking servers when somebody joins. Each server and page is then reached by its own port, once it is restarted. The names are kept for when you turn it on again."
 	confirmLabel="Turn off"
 	destructive

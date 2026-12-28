@@ -352,8 +352,8 @@
 	<div class="rounded-xl border bg-card">
 		<EmptyState
 			icon={Network}
-			title="Proxy routing is disabled"
-			description="Turn on the proxy to route this server by hostname."
+			title="Addresses by name are off"
+			description="Turn them on to reach this server by a name, such as survival.example.com, with one port for all."
 		>
 			{#if showSettingsLink}
 				<Button href="{resolve('/settings')}?tab=network" variant="outline">

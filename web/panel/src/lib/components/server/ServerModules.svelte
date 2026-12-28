@@ -442,7 +442,7 @@
 								<Badge variant="secondary">Follows server</Badge>
 							{/if}
 							{#if module.detached}
-								<Badge variant="secondary">Detached</Badge>
+								<Badge variant="secondary">Stays on</Badge>
 							{/if}
 						</div>
 						<div

@@ -917,7 +917,7 @@ message Server {
   // Runtime stats
 
   int32 cpu_cores = 20;
-  int64 memory_usage = 21;
+  int64 memory_usage = 21; // MB
   double cpu_percent = 22;
   int64 disk_usage = 23; // Bytes this server's data dir occupies
   int64 disk_total = 24; // Bytes the volume holds in total
@@ -1347,36 +1347,20 @@ message ServerProperties {
   option (cubel.options.v1.prop_categories) = {
     categories: [
       {
-        slug: "jvm"
-        label: "JVM"
-      },
-      {
         slug: "server"
-        label: "Server Settings"
+        label: "Server"
       },
       {
         slug: "game"
-        label: "Game Settings"
+        label: "Game"
       },
       {
         slug: "world"
-        label: "World Generation"
-      },
-      {
-        slug: "rcon"
-        label: "RCON"
-      },
-      {
-        slug: "resourcepack"
-        label: "Resource Pack"
-      },
-      {
-        slug: "management"
-        label: "Management Server"
+        label: "World"
       },
       {
         slug: "ops"
-        label: "Ops/Admins"
+        label: "Operators"
       },
       {
         slug: "whitelist"
@@ -1384,19 +1368,35 @@ message ServerProperties {
       },
       {
         slug: "autopause"
-        label: "Auto-Pause"
+        label: "Sleep when empty"
       },
       {
         slug: "autostop"
-        label: "Auto-Stop"
+        label: "Stop when empty"
+      },
+      {
+        slug: "modpack"
+        label: "Modpack"
       },
       {
         slug: "doctor"
         label: "Doctor"
       },
       {
-        slug: "modpack"
-        label: "Modpack"
+        slug: "resourcepack"
+        label: "Resource pack"
+      },
+      {
+        slug: "jvm"
+        label: "Java"
+      },
+      {
+        slug: "rcon"
+        label: "Remote console (RCON)"
+      },
+      {
+        slug: "management"
+        label: "Management server"
       },
       {
         slug: "proxy"
@@ -1430,7 +1430,7 @@ message ServerProperties {
   optional string tz = 8 [(cubel.options.v1.prop) = {
     env: "TZ"
     default_value: "UTC"
-    desc: "Timezone configuration"
+    desc: "For the times in the log, such as Europe/Madrid"
     input: "text"
     label: "Timezone"
     category: "jvm"
@@ -1439,69 +1439,69 @@ message ServerProperties {
     default_value: "true"
     desc: "Measure from inside how the game goes: ticks per second, memory of Java and its pauses. It changes nothing of the game"
     input: "checkbox"
-    label: "Enable Cubel Agent"
+    label: "Measure from inside"
     category: "jvm"
   }];
   optional bool use_aikar_flags = 12 [(cubel.options.v1.prop) = {
     env: "USE_AIKAR_FLAGS"
     default_value: "true"
-    desc: "Use Aikar's optimized JVM flags for GC tuning (applied by default unless disabled or MeowIce flags are enabled)"
+    desc: "Options for Java that shorten the pauses to clean its memory, made by Aikar for Minecraft. Good for almost every server"
     input: "checkbox"
-    label: "Use Aikar Flags"
+    label: "Aikar's options"
     category: "jvm"
   }];
   optional bool use_zgc_flags = 14 [(cubel.options.v1.prop) = {
     env: "USE_ZGC_FLAGS"
     default_value: "false"
-    desc: "Use generational ZGC instead of G1 (Java 21+, sub-millisecond pauses; often better for large modpacks)"
+    desc: "Another way to clean the memory, with almost no pauses but more processor. For big modpacks with a lot of memory, and Java 21 or newer"
     input: "checkbox"
-    label: "Use ZGC Flags"
+    label: "ZGC"
     category: "jvm"
   }];
   optional bool use_flare_flags = 15 [(cubel.options.v1.prop) = {
     env: "USE_FLARE_FLAGS"
     default_value: "false"
-    desc: "Enable JVM flags for Flare profiling suite"
+    desc: "Let Flare, a tool that finds what is slow, look inside"
     input: "checkbox"
-    label: "Use Flare Flags"
+    label: "Flare"
     category: "jvm"
   }];
   optional bool use_simd_flags = 16 [(cubel.options.v1.prop) = {
     env: "USE_SIMD_FLAGS"
     default_value: "false"
-    desc: "Support for optimized SIMD operations (Java 16+)"
+    desc: "Faster maps in Paper and those based on it, with Java 16 or newer"
     input: "checkbox"
-    label: "Use SIMD Flags"
+    label: "Vector operations (SIMD)"
     category: "jvm"
   }];
   optional string jvm_opts = 17 [(cubel.options.v1.prop) = {
     env: "JVM_OPTS"
     default_value: ""
-    desc: "General JVM options"
+    desc: "More options for Java, separated by spaces. A wrong one stops the server from starting"
     input: "text"
-    label: "JVM Options"
+    label: "Options for Java"
     category: "jvm"
   }];
   optional string jvm_xx_opts = 18 [(cubel.options.v1.prop) = {
     env: "JVM_XX_OPTS"
     default_value: ""
-    desc: "JVM -XX options"
+    desc: "Those that begin with -XX"
     input: "text"
-    label: "JVM XX Options"
+    label: "-XX options"
     category: "jvm"
   }];
   optional string jvm_dd_opts = 19 [(cubel.options.v1.prop) = {
     env: "JVM_DD_OPTS"
     default_value: ""
-    desc: "Comma separated list of system properties as name=value pairs"
+    desc: "Those that begin with -D, as name=value separated by commas"
     input: "text"
-    label: "JVM DD Options"
+    label: "-D options"
     category: "jvm"
   }];
   optional string extra_args = 20 [(cubel.options.v1.prop) = {
     env: "EXTRA_ARGS"
     default_value: ""
-    desc: "Arguments passed to the server after the jar/args file"
+    desc: "What goes after the server in its command, such as --nogui"
     input: "text"
     label: "Extra Arguments"
     category: "jvm"
@@ -1530,16 +1530,16 @@ message ServerProperties {
   }];
   optional bool force_provision = 26 [(cubel.options.v1.prop) = {
     default_value: "false"
-    desc: "Force full re-provisioning of server files on next start (cleared after start)"
+    desc: "Download and install the server again the next time it starts. The world, the mods and the settings stay"
     input: "checkbox"
-    label: "Force Re-Provision"
+    label: "Install again"
     category: "server"
     ephemeral: true
   }];
   optional string motd = 27 [(cubel.options.v1.prop) = {
     prop: "motd"
     default_value: "A Cubel Server"
-    desc: "Server log in message"
+    desc: "What is read under the name of the server in the list of the game"
     input: "text"
     label: "Message of the Day"
     category: "server"

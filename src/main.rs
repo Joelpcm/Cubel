@@ -12,30 +12,33 @@ use cubel::{
     modules::Modules,
     packs::Packs,
     servers::Servers,
+    support::{Journal, RELEASES, SOURCES, Support},
     tasks::Tasks,
     transfers::Transfers,
     versions::Versions,
 };
 use std::{net::SocketAddr, os::unix::fs::DirBuilderExt, sync::Arc, time::Duration};
 use tokio::signal::unix::{SignalKind, signal};
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{EnvFilter, Layer, fmt, layer::SubscriberExt, util::SubscriberInitExt};
 
 const LOOK_FOR_UPDATES: Duration = Duration::from_secs(6 * 3600);
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    tracing_subscriber::fmt().with_env_filter(filter).init();
     let config = Config::from_env()?;
-
-    let podman = Podman::connect(&engine::default_socket()).await?;
-    tracing::info!("using Podman {} without root", podman.version().await?);
-
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(&config.data_dir)
         .with_context(|| format!("could not create {}", config.data_dir.display()))?;
+    let journal = Journal::open(&config.data_dir.join("logs"))?;
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let file = fmt::layer().with_ansi(false).with_writer(journal.clone());
+    let layers = fmt::layer().and_then(file).with_filter(filter);
+    tracing_subscriber::registry().with(layers).init();
+
+    let podman = Podman::connect(&engine::default_socket()).await?;
+    tracing::info!("using Podman {} without root", podman.version().await?);
     // Not the name of the versions in Go, which cannot be read as it is.
     let db = Db::open(&config.data_dir.join("panel.db"))?;
     let accounts = Accounts::new(db, config.accounts, config.oidc, config.trust_proxy)?;
@@ -49,6 +52,7 @@ async fn main() -> Result<()> {
     let packs = Packs::new(accounts.clone(), Catalog::new()?, config.data_dir.join("modpacks"))?;
     let servers = Servers::new(accounts.clone(), engine, installer, packs, &config.data_dir)?;
     let transfers = Transfers::new(accounts.clone(), config.data_dir.join("transfers"))?;
+    let support = Support::new(&servers, &transfers, journal, &config.data_dir, SOURCES, RELEASES)?;
     let tasks = Tasks::new(accounts.clone(), servers.clone())?;
     let modules = Modules::new(&servers, &config.data_dir)?;
     let bot = Discord::new(&servers, DISCORD)?;
@@ -60,6 +64,7 @@ async fn main() -> Result<()> {
         modules: modules.clone(),
         faces: Faces::new()?,
         bot: bot.clone(),
+        support: support.clone(),
     };
     let (router, proxy) = api::router(&parts, config.listen.port());
     // Before the servers, to hear what happens to them.
@@ -68,6 +73,7 @@ async fn main() -> Result<()> {
     proxy.begin().await;
     modules.begin().await?;
     bot.begin();
+    support.diagnose("startup");
     tokio::spawn({
         let servers = servers.clone();
         async move {

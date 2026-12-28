@@ -104,6 +104,7 @@ pub type Lines = BoxStream<'static, Line>;
 
 #[async_trait]
 pub trait Engine: Send + Sync {
+    async fn version(&self) -> Result<String>;
     /// Download an image unless it is already there.
     async fn pull(&self, image: &str, progress: &(dyn Fn(String) + Send + Sync)) -> Result<()>;
     /// Start a container in place of the one with the same name.
@@ -151,10 +152,6 @@ impl Podman {
             .with_context(|| format!("Podman does not answer at {}: is podman.socket running?", socket.display()))?;
         check(&info.security_options.unwrap_or_default())?;
         Ok(Self { api, samples: Mutex::default() })
-    }
-
-    pub async fn version(&self) -> Result<String> {
-        Ok(self.api.version().await?.version.unwrap_or_default())
     }
 }
 
@@ -232,6 +229,10 @@ fn body(spec: &Spec) -> ContainerCreateBody {
 
 #[async_trait]
 impl Engine for Podman {
+    async fn version(&self) -> Result<String> {
+        Ok(self.api.version().await?.version.unwrap_or_default())
+    }
+
     async fn pull(&self, image: &str, progress: &(dyn Fn(String) + Send + Sync)) -> Result<()> {
         if existing(self.api.inspect_image(image, None::<InspectImageOptions>).await)?.is_some() {
             return Ok(());

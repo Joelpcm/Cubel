@@ -12,6 +12,7 @@ mod players;
 mod proxy;
 mod roles;
 mod servers;
+mod support;
 mod tasks;
 mod users;
 mod ws;
@@ -20,7 +21,7 @@ pub(crate) use files::explain;
 
 use crate::{
     accounts::Accounts, connect, discord::Discord, faces::Faces, modules::Modules, oidc, proxy::Proxy,
-    servers::Servers, tasks::Tasks, transfers::Transfers,
+    servers::Servers, support::Support, tasks::Tasks, transfers::Transfers,
 };
 use axum::Router;
 use std::sync::Arc;
@@ -34,10 +35,11 @@ pub struct Parts {
     pub modules: Arc<Modules>,
     pub faces: Arc<Faces>,
     pub bot: Arc<Discord>,
+    pub support: Arc<Support>,
 }
 
 pub fn router(parts: &Parts, port: u16) -> (Router, Arc<Proxy>) {
-    let Parts { accounts, servers, tasks, transfers, modules, faces, bot } = parts;
+    let Parts { accounts, servers, tasks, transfers, modules, faces, bot, support } = parts;
     // The proxy also serves everything here, itself included.
     let late = proxy::Late::default();
     let api = connect::api([
@@ -54,6 +56,7 @@ pub fn router(parts: &Parts, port: u16) -> (Router, Arc<Proxy>) {
         proxy::router(accounts, servers, &late),
         players::router(accounts, servers, faces.clone()),
         discord::router(accounts, bot),
+        support::router(accounts, servers, support, transfers),
     ]);
     let api = api.merge(ws::router(accounts, servers)).merge(outside::router(accounts, servers));
     let web = match &accounts.oidc {
@@ -63,6 +66,7 @@ pub fn router(parts: &Parts, port: u16) -> (Router, Arc<Proxy>) {
     let proxy = Proxy::new(servers.clone(), port, web.clone());
     modules.meet(&proxy);
     proxy.meet(modules);
+    support.meet(&proxy);
     let _ = late.set(Arc::downgrade(&proxy));
     (web, proxy)
 }

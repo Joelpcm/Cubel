@@ -25,6 +25,7 @@ use cubel::{
     },
     proxy::Proxy,
     servers::Servers,
+    support::{Journal, RELEASES, SOURCES, Support},
     tasks::Tasks,
     transfers::Transfers,
     versions::Versions,
@@ -56,11 +57,14 @@ fn whole(
     servers: &Arc<Servers>,
     tasks: &Arc<Tasks>,
 ) -> (axum::Router, Arc<Proxy>, Arc<Modules>) {
+    let transfers = Transfers::new(accounts.clone(), folder.join("transfers")).unwrap();
+    let journal = Journal::open(folder).unwrap();
     let parts = Parts {
+        support: Support::new(servers, &transfers, journal, folder, SOURCES, RELEASES).unwrap(),
         accounts: accounts.clone(),
         servers: servers.clone(),
         tasks: tasks.clone(),
-        transfers: Transfers::new(accounts.clone(), folder.join("transfers")).unwrap(),
+        transfers,
         modules: Modules::new(servers, folder).unwrap(),
         faces: Faces::new().unwrap(),
         bot: Discord::new(servers, DISCORD).unwrap(),

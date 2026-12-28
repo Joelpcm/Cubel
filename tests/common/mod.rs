@@ -16,6 +16,7 @@ use cubel::{
     packs::Packs,
     proxy::Proxy,
     servers::Servers,
+    support::{Journal, Support},
     tasks::Tasks,
     transfers::Transfers,
     versions::Versions,
@@ -73,6 +74,10 @@ impl Fake {
 
 #[async_trait::async_trait]
 impl Engine for Fake {
+    async fn version(&self) -> anyhow::Result<String> {
+        Ok("5.4.2".into())
+    }
+
     async fn pull(&self, _: &str, _: &(dyn Fn(String) + Send + Sync)) -> anyhow::Result<()> {
         Ok(())
     }
@@ -192,6 +197,9 @@ impl Panel {
         let modules = Modules::new(&servers, folder.path()).unwrap();
         let bot = Discord::new(&servers, &format!("{base}/discord")).unwrap();
         let faces = Faces::new().unwrap();
+        let journal = Journal::open(folder.path()).unwrap();
+        let (sources, releases) = ([("Somebody", base)], format!("{base}/releases"));
+        let support = Support::new(&servers, &transfers, journal, folder.path(), &sources, &releases).unwrap();
         let parts = Parts {
             accounts: accounts.clone(),
             servers: servers.clone(),
@@ -200,6 +208,7 @@ impl Panel {
             modules: modules.clone(),
             faces,
             bot: bot.clone(),
+            support,
         };
         let (web, proxy) = api::router(&parts, 8080);
         bot.begin();

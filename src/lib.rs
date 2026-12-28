@@ -40,6 +40,7 @@ pub mod rooted;
 pub mod routing;
 pub mod servers;
 pub mod settings;
+pub mod support;
 pub mod tasks;
 pub mod transfers;
 pub mod versions;

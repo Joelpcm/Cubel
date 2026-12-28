@@ -3,7 +3,6 @@ syntax = "proto3";
 package cubel.v1;
 
 import "cubel/options/v1/options.proto";
-import "cubel/v1/storage.proto";
 import "google/protobuf/timestamp.proto";
 
 // Support and diagnostic tools
@@ -70,10 +69,7 @@ message GetApplicationLogsResponse {
 
 // Bundle generation options
 message GenerateSupportBundleRequest {
-  bool include_logs = 1;
-  bool include_configs = 2;
-  bool include_system_info = 3;
-  repeated string server_ids = 4; // Specific servers to include, empty for all
+  repeated string server_ids = 1; // Specific servers to include, empty for all
 }
 
 // Bundle job accepted, poll GetSupportBundle with the id
@@ -84,9 +80,9 @@ message GenerateSupportBundleResponse {
 // Lifecycle of a bundle job
 enum SupportBundleState {
   SUPPORT_BUNDLE_STATE_UNSPECIFIED = 0;
-  // Archive is being assembled or uploaded
+  // Archive is being assembled
   SUPPORT_BUNDLE_STATE_RUNNING = 1;
-  // Archive is ready to download, or the upload landed
+  // Archive is ready to download
   SUPPORT_BUNDLE_STATE_READY = 2;
   // Job stopped, message carries the reason
   SUPPORT_BUNDLE_STATE_FAILED = 3;
@@ -107,8 +103,6 @@ message GetSupportBundleResponse {
   google.protobuf.Timestamp created_at = 5;
   // Diagnostics run while the bundle was built
   DiagnosticReport diagnostics = 6;
-  // Hub reference id after an upload, empty for download jobs
-  string reference_id = 7;
 }
 
 // Bundle download request
@@ -121,69 +115,6 @@ message DownloadSupportBundleResponse {
   string session_id = 1;
   string filename = 2;
   int64 total_size = 3;
-}
-
-// Docker system information
-message DockerInfo {
-  string version = 1;
-  int32 containers = 2;
-  int32 images = 3;
-  int64 memory_limit = 4;
-  int32 cpus = 5;
-}
-
-// Application configuration info for bundle
-message ConfigInfo {
-  string storage_dir = 1;
-  string temp_dir = 2;
-  string database_path = 3;
-  bool proxy_enabled = 4;
-  repeated int32 proxy_ports = 5;
-  string server_host = 6;
-  string server_port = 7;
-  bool logging_enabled = 8;
-  string log_file_path = 9;
-  int32 log_max_size = 10;
-}
-
-// Proxy listener info for bundle
-message ProxyListenerInfo {
-  string name = 1;
-  int32 port = 2;
-  bool enabled = 3;
-  bool is_default = 4;
-}
-
-// Proxy configuration info for bundle
-message ProxyConfigInfo {
-  bool enabled = 1;
-  // Hostnames the panel answers on
-  repeated string hostnames = 2;
-  repeated ProxyListenerInfo listeners = 3;
-}
-
-// Server summary for bundle
-message ServerSummary {
-  string id = 1;
-  string name = 2;
-  ModLoader mod_loader = 3;
-  string mc_version = 4;
-  ServerStatus status = 5;
-  int32 port = 6;
-  int32 memory = 7;
-  bool auto_start = 8;
-  string docker_image = 9;
-}
-
-// Complete system information for support bundle
-message SystemInfo {
-  string timestamp = 1;
-  string version = 2;
-  int32 server_count = 3;
-  ConfigInfo config = 4;
-  DockerInfo docker = 5;
-  ProxyConfigInfo proxy_config = 6;
-  repeated ServerSummary servers = 7;
 }
 
 // Verdict one diagnostic check reached
@@ -221,31 +152,31 @@ enum DiagnosticCategory {
   DIAGNOSTIC_CATEGORY_UNSPECIFIED = 0 [(cubel.options.v1.value) = {label: "Other"}];
   DIAGNOSTIC_CATEGORY_ENVIRONMENT = 1 [(cubel.options.v1.value) = {
     label: "Environment"
-    desc: "Host, container, user, and version facts"
+    desc: "The machine, its user and the version"
   }];
   DIAGNOSTIC_CATEGORY_STORAGE = 2 [(cubel.options.v1.value) = {
     label: "Storage"
-    desc: "Data folders, permissions, disk space, database"
+    desc: "Data folder, disk space, database"
   }];
-  DIAGNOSTIC_CATEGORY_DOCKER = 3 [(cubel.options.v1.value) = {
-    label: "Docker"
-    desc: "Daemon, network, images, and probes run inside containers"
+  DIAGNOSTIC_CATEGORY_CONTAINERS = 3 [(cubel.options.v1.value) = {
+    label: "Podman"
+    desc: "What runs each server in its own container"
   }];
   DIAGNOSTIC_CATEGORY_NETWORK = 4 [(cubel.options.v1.value) = {
     label: "Network"
-    desc: "DNS, addresses, NAT, ports, forwarding"
+    desc: "How this machine reaches the Internet"
   }];
   DIAGNOSTIC_CATEGORY_PROXY = 5 [(cubel.options.v1.value) = {
     label: "Proxy"
-    desc: "Listeners, hostnames, certificates, upstream edges"
+    desc: "Ports open for players"
   }];
   DIAGNOSTIC_CATEGORY_UPSTREAM = 6 [(cubel.options.v1.value) = {
     label: "Upstream services"
-    desc: "CurseForge, Modrinth, Mojang, registries, support"
+    desc: "Where the games, mods and images come from"
   }];
   DIAGNOSTIC_CATEGORY_AUTH = 7 [(cubel.options.v1.value) = {
     label: "Authentication"
-    desc: "Login providers and session settings"
+    desc: "How people sign in"
   }];
 }
 
@@ -262,18 +193,16 @@ message DiagnosticCheck {
   string detail = 6;
   // What to change to fix it
   string remedy = 7;
-  // Documentation page for the remedy
-  string docs_url = 8;
-  int64 duration_ms = 9;
+  int64 duration_ms = 8;
   // Key facts the check gathered
-  map<string, string> facts = 10;
+  map<string, string> facts = 9;
 }
 
 // One full diagnostic run
 message DiagnosticReport {
   google.protobuf.Timestamp started_at = 1;
   google.protobuf.Timestamp finished_at = 2;
-  // What kicked the run off, startup, manual, or bundle
+  // What kicked the run off: startup, manual or bundle
   string trigger = 3;
   string version = 4;
   repeated DiagnosticCheck checks = 5;
@@ -316,6 +245,4 @@ message GetVersionStatusResponse {
   google.protobuf.Timestamp checked_at = 5;
   // Release probe failed or was disabled, empty when fine
   string check_error = 6;
-  // Message from the discohaus hub for the operator, empty when there is none
-  string hub_notice = 7;
 }

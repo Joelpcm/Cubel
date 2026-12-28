@@ -766,27 +766,11 @@ message VolumeMount {
 
 // Container runtime customization
 message DockerOverrides {
+  // The rest of the options of a container open doors to the machine
+  reserved 3, 4, 6 to 21;
   map<string, string> environment = 1; // Additional environment variables
-  repeated VolumeMount volumes = 2; // Additional volume mounts
-  string network_mode = 3; // Override network mode
-  string restart_policy = 4; // Override restart policy
+  repeated VolumeMount volumes = 2; // Additional folders of the machine
   double cpu_limit = 5; // CPU limit (e.g., 1.5 for 1.5 cores)
-  int64 memory_limit = 6; // Override memory limit in MB
-  map<string, string> labels = 7; // Additional labels
-  repeated string cap_add = 8; // Linux capabilities to add
-  repeated string cap_drop = 9; // Linux capabilities to drop
-  repeated string devices = 10; // Device mappings, e.g. "/dev/ttyUSB0" to "/dev/ttyUSB0"
-  repeated string extra_hosts = 11; // Extra entries for /etc/hosts
-  bool privileged = 12; // Run container in privileged mode
-  bool read_only = 13; // Mount root filesystem as read-only
-  repeated string security_opt = 14; // Security options
-  int64 shm_size = 15; // Size of /dev/shm in bytes
-  string user = 16; // User to run commands as
-  string working_dir = 17; // Working directory inside container
-  repeated string entrypoint = 18; // Override default entrypoint
-  repeated string command = 19; // Override default command
-  repeated string dns = 20; // Custom DNS servers
-  string log_driver = 21; // Log driver (e.g., "local", "json-file")
 }
 
 // One RBAC permission entry
@@ -999,6 +983,8 @@ message Server {
   optional google.protobuf.Timestamp modpack_update_file_date = 59;
   // Advertised version the operator chose to ignore
   string modpack_update_dismissed_id = 60;
+  // Its settings changed since it started
+  bool restart_needed = 61;
 }
 
 // TCP proxy listener endpoint
@@ -1474,25 +1460,11 @@ message ServerProperties {
       }
     ]
   };
+  reserved 4, 5, 9, 11, 13, 118, 119;
+  reserved "uid", "gid", "enable_jmx", "jmx_host", "use_meowice_flags", "forge_installer", "forge_installer_url";
   string id = 1;
   string server_id = 2;
   google.protobuf.Timestamp updated_at = 3;
-  optional int32 uid = 4 [(cubel.options.v1.prop) = {
-    env: "UID"
-    default_value: "1000"
-    desc: "The linux user id to run as"
-    input: "number"
-    label: "User ID"
-    category: "jvm"
-  }];
-  optional int32 gid = 5 [(cubel.options.v1.prop) = {
-    env: "GID"
-    default_value: "1000"
-    desc: "The linux group id to run as"
-    input: "number"
-    label: "Group ID"
-    category: "jvm"
-  }];
   optional string init_memory = 6 [(cubel.options.v1.prop) = {
     env: "INIT_MEMORY"
     default_value: ""
@@ -1519,27 +1491,11 @@ message ServerProperties {
     label: "Timezone"
     category: "jvm"
   }];
-  optional bool enable_jmx = 9 [(cubel.options.v1.prop) = {
-    env: "ENABLE_JMX"
-    default_value: "false"
-    desc: "Enable remote JMX for profiling (port 7091)"
-    input: "checkbox"
-    label: "Enable JMX"
-    category: "jvm"
-  }];
   optional bool enable_agent = 10 [(cubel.options.v1.prop) = {
     default_value: "true"
     desc: "Enable the Cubel agent (live telemetry, console during boot, crash reporting; attaches a telemetry javaagent to the server JVM, any loader or version)"
     input: "checkbox"
     label: "Enable Cubel Agent"
-    category: "jvm"
-  }];
-  optional string jmx_host = 11 [(cubel.options.v1.prop) = {
-    env: "JMX_HOST"
-    default_value: ""
-    desc: "IP/host running the Docker container for JMX"
-    input: "text"
-    label: "JMX Host"
     category: "jvm"
   }];
   optional bool use_aikar_flags = 12 [(cubel.options.v1.prop) = {
@@ -1548,14 +1504,6 @@ message ServerProperties {
     desc: "Use Aikar's optimized JVM flags for GC tuning (applied by default unless disabled or MeowIce flags are enabled)"
     input: "checkbox"
     label: "Use Aikar Flags"
-    category: "jvm"
-  }];
-  optional bool use_meowice_flags = 13 [(cubel.options.v1.prop) = {
-    env: "USE_MEOWICE_FLAGS"
-    default_value: "false"
-    desc: "Use MeowIce's JVM flags optimized for Java 17+"
-    input: "checkbox"
-    label: "Use MeowIce Flags"
     category: "jvm"
   }];
   optional bool use_zgc_flags = 14 [(cubel.options.v1.prop) = {
@@ -1615,24 +1563,23 @@ message ServerProperties {
     category: "jvm"
   }];
   optional string eula = 21 [(cubel.options.v1.prop) = {
-    default_value: "TRUE"
-    desc: "This MUST be set to TRUE"
+    default_value: "false"
+    desc: "Accept the Minecraft EULA (https://aka.ms/MinecraftEULA). The server does not start without it"
     input: "checkbox"
     label: "Accept EULA"
     category: "server"
-    system: true
     required: true
   }];
   optional string custom_server = 22 [(cubel.options.v1.prop) = {
     default_value: ""
-    desc: "URL or data-dir path to a custom server jar"
+    desc: "Jar to run, already in the folder of the server, when the loader is Custom"
     input: "text"
     label: "Custom Server JAR"
     category: "server"
   }];
   optional string custom_jar_exec = 23 [(cubel.options.v1.prop) = {
     default_value: ""
-    desc: "Custom jar execution command (e.g. -cp classpath MainClass or -jar file.jar)"
+    desc: "What to pass to Java instead of the jar (e.g. -cp classpath MainClass)"
     input: "text"
     label: "Custom JAR Execution"
     category: "server"
@@ -1978,7 +1925,7 @@ message ServerProperties {
   }];
   optional bool enable_query = 64 [(cubel.options.v1.prop) = {
     prop: "enable-query"
-    default_value: "true"
+    default_value: "false"
     desc: "Enable GameSpy query protocol"
     input: "checkbox"
     label: "Enable Query"
@@ -2252,8 +2199,8 @@ message ServerProperties {
   }];
   optional bool enable_rcon = 99 [(cubel.options.v1.prop) = {
     prop: "enable-rcon"
-    default_value: "true"
-    desc: "Enable RCON support (required for console, metrics and backups)"
+    default_value: "false"
+    desc: "Remote console for other programs. The panel does not need it"
     input: "checkbox"
     label: "Enable RCON"
     category: "rcon"
@@ -2388,26 +2335,12 @@ message ServerProperties {
     label: "Preserve Client Hostname"
     category: "proxy"
   }];
-  optional string forge_version = 117 [(cubel.options.v1.prop) = {
+  optional string loader_version = 117 [(cubel.options.v1.prop) = {
     default_value: ""
-    desc: "Specific Forge/NeoForge version to install"
+    desc: "Version of the loader to install, empty for the recommended one"
     input: "text"
-    label: "Forge Version"
-    category: "curseforge"
-  }];
-  optional string forge_installer = 118 [(cubel.options.v1.prop) = {
-    default_value: ""
-    desc: "Data-dir path to a pre-downloaded Forge installer"
-    input: "text"
-    label: "Forge Installer"
-    category: "curseforge"
-  }];
-  optional string forge_installer_url = 119 [(cubel.options.v1.prop) = {
-    default_value: ""
-    desc: "URL to download Forge installer"
-    input: "text"
-    label: "Forge Installer URL"
-    category: "curseforge"
+    label: "Loader version"
+    category: "server"
   }];
   optional string cf_api_key = 120 [(cubel.options.v1.prop) = {
     default_value: ""

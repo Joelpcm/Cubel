@@ -10,7 +10,7 @@ use std::{
 };
 
 /// Each one runs once, in order. Never edit one that has been released.
-const MIGRATIONS: &[&str] = &[include_str!("migrations/1_accounts.sql")];
+const MIGRATIONS: &[&str] = &[include_str!("migrations/1_accounts.sql"), include_str!("migrations/2_servers.sql")];
 
 pub struct Db(Mutex<Connection>);
 

@@ -68,3 +68,48 @@ pub mod rpc {
 
     include!(concat!(env!("OUT_DIR"), "/rpc.rs"));
 }
+
+/// What the protocol says about the settings of a server and about the loaders.
+pub mod meta {
+    use crate::{options::v1::ModLoaderCategory, v1::ModLoader};
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Kind {
+        Text,
+        Number,
+        Flag,
+    }
+
+    #[derive(Debug)]
+    pub struct Setting {
+        pub key: &'static str,
+        pub kind: Kind,
+        pub env: &'static str,
+        /// Its name in `server.properties`, empty if it is not there.
+        pub prop: &'static str,
+        pub default: &'static str,
+        pub description: &'static str,
+        pub input: &'static str,
+        pub label: &'static str,
+        pub category: &'static str,
+        /// The panel decides it.
+        pub system: bool,
+        pub required: bool,
+        /// Forgotten after the server starts.
+        pub ephemeral: bool,
+        pub choices: &'static [&'static str],
+    }
+
+    #[derive(Debug)]
+    pub struct Loader {
+        pub loader: ModLoader,
+        pub name: &'static str,
+        pub label: &'static str,
+        pub description: &'static str,
+        pub category: ModLoaderCategory,
+        /// Where its mods or plugins go, empty if it has none.
+        pub folder: &'static str,
+    }
+
+    include!(concat!(env!("OUT_DIR"), "/meta.rs"));
+}

@@ -7,7 +7,8 @@ use crate::{
     crypto,
     db::now,
     proto::*,
-    rpc::{ActionType, RULES, Rule, role_service as call},
+    rpc::{ActionType, RULES, ResourceType, Rule, SCOPES, role_service as call},
+    servers,
 };
 use axum::Router;
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -59,6 +60,21 @@ fn changeable(tx: &Transaction, id: &str) -> Result<Role> {
 }
 
 impl Roles {
+    /// What permissions can name: for now everything that they name is a server.
+    fn objects(&self) -> Result<Vec<ScopeableObject>> {
+        let servers = self.accounts.db.with(servers::list)?;
+        let mut objects = Vec::new();
+        for (resource, kind) in SCOPES.iter().filter(|(_, kind)| *kind == ResourceType::Servers) {
+            objects.extend(servers.iter().map(|record| ScopeableObject {
+                id: record.config.id.clone(),
+                name: record.config.name.clone(),
+                resource: *resource as i32,
+                scope_source: *kind as i32,
+            }));
+        }
+        Ok(objects)
+    }
+
     async fn list(self: Arc<Self>, _: Context, _: ListRolesRequest) -> Result<ListRolesResponse> {
         Ok(ListRolesResponse { roles: self.accounts.db.with(accounts::list_roles)? })
     }
@@ -137,8 +153,7 @@ impl Roles {
                 .into_iter()
                 .map(|role| (role.name, RolePermissions { permissions: role.permissions }))
                 .collect(),
-            // Servers and the rest arrive with their phases.
-            available_objects: Vec::new(),
+            available_objects: self.objects()?,
         })
     }
 

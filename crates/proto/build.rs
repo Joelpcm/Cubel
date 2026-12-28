@@ -37,7 +37,9 @@ fn main() -> Result<()> {
         // A page left open from another version must keep working.
         .ignore_unknown_fields()
         .build(&[".cubel"])?;
-    fs::write(Path::new(&out).join("rpc.rs"), methods(&DescriptorPool::decode(raw.as_slice())?)?)?;
+    let pool = DescriptorPool::decode(raw.as_slice())?;
+    fs::write(Path::new(&out).join("rpc.rs"), methods(&pool)?)?;
+    fs::write(Path::new(&out).join("meta.rs"), tables(&pool)?)?;
     Ok(())
 }
 
@@ -152,4 +154,80 @@ fn variant(kind: &prost_reflect::EnumDescriptor, value: &str) -> String {
     let prefix = format!("{}_", kind.name().to_snake_case().to_uppercase());
     let short = value.strip_prefix(&prefix).unwrap_or(value);
     format!("{}::{}", kind.name(), short.to_upper_camel_case())
+}
+
+fn text(message: &DynamicMessage, name: &str) -> String {
+    message.get_field_by_name(name).and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+/// The settings of a server and the loaders, which are written as annotations.
+fn tables(pool: &DescriptorPool) -> Result<String> {
+    let settings = pool.get_message_by_name(&format!("{API}.ServerProperties")).ok_or("ServerProperties is missing")?;
+    let mut code = "pub const CATEGORIES: &[(&str, &str)] = &[\n".to_owned();
+    let categories = settings.options().get_extension(&extension(pool, "prop_categories")?).into_owned();
+    let categories = categories.as_message().and_then(|all| all.get_field_by_name("categories")).ok_or("categories")?;
+    for category in categories.as_list().ok_or("categories")? {
+        let category = category.as_message().ok_or("category")?;
+        writeln!(code, "    ({:?}, {:?}),", text(category, "slug"), text(category, "label"))?;
+    }
+
+    writeln!(code, "];\npub const SETTINGS: &[Setting] = &[")?;
+    let annotation = extension(pool, "prop")?;
+    for field in settings.fields().filter(|field| field.options().has_extension(&annotation)) {
+        let options = field.options();
+        let meta = options.get_extension(&annotation);
+        let meta = meta.as_message().ok_or("prop")?;
+        let kind = match field.kind() {
+            prost_reflect::Kind::Bool => "Flag",
+            prost_reflect::Kind::Int32 => "Number",
+            prost_reflect::Kind::String => "Text",
+            other => return Err(format!("{}: {other:?} is not a type of setting", field.name()).into()),
+        };
+        let choices = meta.get_field_by_name("options").ok_or("options")?.into_owned();
+        let choices: Vec<_> = choices.as_list().ok_or("options")?.iter().filter_map(Value::as_str).collect();
+        writeln!(code, "    Setting {{ key: {:?}, kind: Kind::{kind},", field.json_name())?;
+        for (name, option) in [
+            ("env", "env"),
+            ("prop", "prop"),
+            ("default", "default_value"),
+            ("description", "desc"),
+            ("input", "input"),
+            ("label", "label"),
+            ("category", "category"),
+        ] {
+            writeln!(code, "        {name}: {:?},", text(meta, option))?;
+        }
+        for name in ["system", "required", "ephemeral"] {
+            writeln!(code, "        {name}: {},", flag(meta, name))?;
+        }
+        writeln!(code, "        choices: &{choices:?} }},")?;
+    }
+
+    writeln!(code, "];\npub const LOADERS: &[Loader] = &[")?;
+    let loaders = pool.get_enum_by_name(&format!("{API}.ModLoader")).ok_or("ModLoader is missing")?;
+    let (value, loader) = (extension(pool, "value")?, extension(pool, "loader")?);
+    let categories = pool.get_enum_by_name(&format!("{OPTIONS}.ModLoaderCategory")).ok_or("ModLoaderCategory")?;
+    for item in loaders.values() {
+        let options = item.options();
+        if !options.has_extension(&loader) {
+            continue;
+        }
+        let (value, meta) = (options.get_extension(&value), options.get_extension(&loader));
+        let (value, meta) = (value.as_message().ok_or("value")?, meta.as_message().ok_or("loader")?);
+        let own = item.name().trim_start_matches("MOD_LOADER_").to_lowercase();
+        let name = Some(text(value, "name")).filter(|name| !name.is_empty()).unwrap_or(own);
+        let category = meta.get_field_by_name("category").and_then(|value| value.as_enum_number()).unwrap_or_default();
+        let category = categories.get_value(category).ok_or("unknown category")?;
+        writeln!(
+            code,
+            "    Loader {{ loader: {}, name: {name:?}, label: {:?}, description: {:?}, category: {}, folder: {:?} }},",
+            variant(&loaders, item.name()),
+            text(value, "label"),
+            text(value, "desc"),
+            variant(&categories, category.name()),
+            text(meta, "mods_directory"),
+        )?;
+    }
+    writeln!(code, "];")?;
+    Ok(code)
 }

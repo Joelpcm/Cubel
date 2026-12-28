@@ -319,6 +319,7 @@ message CreateServerRequest {
   repeated NetworkPort additional_ports = 17;
   DockerOverrides docker_overrides = 18;
   string world_upload_session_id = 21; // Uploaded world zip to import at create
+  bool accept_eula = 22; // https://aka.ms/MinecraftEULA
 }
 
 // Created server instance

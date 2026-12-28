@@ -41,6 +41,14 @@ impl Rooted {
 
     /// Replace a file in one step, creating its folders.
     pub fn write(&self, path: &str, content: &[u8]) -> io::Result<()> {
+        let mut file = self.create(path)?;
+        file.write_all(content)?;
+        file.finish()
+    }
+
+    /// A file to write little by little. It takes its place when it is
+    /// finished, and disappears if it never is.
+    pub fn create(&self, path: &str) -> io::Result<Unfinished> {
         let path = relative(path)?;
         let name = path.file_name().ok_or_else(not_a_file)?.to_string_lossy().into_owned();
         let folder = path.parent().unwrap_or(Path::new(""));
@@ -53,15 +61,19 @@ impl Rooted {
         let temporary = folder.join(format!(".{name}.cubel-tmp"));
         // Never write through something a plugin left there.
         let _ = self.dir.remove_file(&temporary);
-        let mut file = self.dir.open_with(&temporary, OpenOptions::new().write(true).create_new(true))?;
-        let done = file
-            .write_all(content)
-            .and_then(|()| file.sync_all())
-            .and_then(|()| self.dir.rename(&temporary, &self.dir, &path));
-        if done.is_err() {
-            let _ = self.dir.remove_file(&temporary);
-        }
-        done
+        let file = self.dir.open_with(&temporary, OpenOptions::new().write(true).create_new(true))?;
+        Ok(Unfinished { dir: self.dir.try_clone()?, file, temporary, path, done: false })
+    }
+
+    /// The names in a folder.
+    pub fn list(&self, path: &str) -> io::Result<Vec<String>> {
+        let path = relative(path)?;
+        let entries = if path.as_os_str().is_empty() { self.dir.entries()? } else { self.dir.read_dir(path)? };
+        entries.map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned())).collect()
+    }
+
+    pub fn is_file(&self, path: &str) -> bool {
+        self.reader(path).is_ok()
     }
 
     /// Delete a file, a folder with everything in it, or a link itself.
@@ -83,6 +95,41 @@ impl Rooted {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         self.dir.rename(relative(from)?, &self.dir, to)
+    }
+}
+
+pub struct Unfinished {
+    dir: Dir,
+    file: File,
+    temporary: PathBuf,
+    path: PathBuf,
+    done: bool,
+}
+
+impl Write for Unfinished {
+    fn write(&mut self, raw: &[u8]) -> io::Result<usize> {
+        self.file.write(raw)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl Unfinished {
+    pub fn finish(mut self) -> io::Result<()> {
+        self.file.sync_all()?;
+        self.dir.rename(&self.temporary, &self.dir, &self.path)?;
+        self.done = true;
+        Ok(())
+    }
+}
+
+impl Drop for Unfinished {
+    fn drop(&mut self) {
+        if !self.done {
+            let _ = self.dir.remove_file(&self.temporary);
+        }
     }
 }
 

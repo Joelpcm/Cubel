@@ -30,7 +30,7 @@ async fn speaks_binary_and_refuses_the_rest() {
     let panel = Panel::start().await;
     let admin = panel.admin().await;
     assert_eq!(panel.no(&admin, VERSIONS, json!({})).await, "unavailable");
-    assert_eq!(panel.no(&admin, "MinecraftService/GetModLoaders", json!({})).await, "unimplemented");
+    assert_eq!(panel.no(&admin, "ServerService/ListBackups", json!({})).await, "unimplemented");
 
     let send = async |kind: &str, body: &'static [u8]| {
         let request = reqwest::Client::new().post(format!("{}/cubel.v1.{VERSIONS}", panel.url)).bearer_auth(&admin);

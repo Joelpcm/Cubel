@@ -4,10 +4,12 @@ use cubel::{
     api,
     config::Config,
     db::Db,
-    engine::{self, Engine},
+    engine::{self, Engine, Podman},
+    install::Installer,
+    servers::Servers,
     versions::Versions,
 };
-use std::{net::SocketAddr, os::unix::fs::DirBuilderExt};
+use std::{net::SocketAddr, os::unix::fs::DirBuilderExt, sync::Arc};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::EnvFilter;
 
@@ -17,8 +19,8 @@ async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_env_filter(filter).init();
     let config = Config::from_env()?;
 
-    let engine = Engine::connect(&engine::default_socket()).await?;
-    tracing::info!("using Podman {} without root", engine.version().await?);
+    let podman = Podman::connect(&engine::default_socket()).await?;
+    tracing::info!("using Podman {} without root", podman.version().await?);
 
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -33,7 +35,11 @@ async fn main() -> Result<()> {
     accounts.announce_setup()?;
     tracing::info!("if nobody can sign in, use the key in {}", key.display());
 
-    let router = api::router(&accounts, Versions::new()?);
+    let engine: Arc<dyn Engine> = Arc::new(podman);
+    let installer = Installer::new(engine.clone(), Arc::new(Versions::new()?))?;
+    let servers = Servers::new(accounts.clone(), engine, installer, config.data_dir.join("servers"));
+    let router = api::router(&accounts, &servers);
+    servers.resume().await?;
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     tracing::info!("listening on http://{}", config.listen);
     let mut terminated = signal(SignalKind::terminate())?;
@@ -46,5 +52,6 @@ async fn main() -> Result<()> {
     axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(stop)
         .await?;
+    servers.close().await?;
     Ok(())
 }

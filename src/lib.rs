@@ -30,6 +30,7 @@ pub mod modules;
 pub mod nbt;
 pub mod net;
 pub mod oidc;
+pub mod old;
 pub mod packs;
 pub mod ping;
 pub mod players;

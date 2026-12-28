@@ -79,7 +79,7 @@ pub fn find(tx: &Transaction, id: &str) -> Result<ScheduledTask> {
     read(data.ok_or_else(missing)?)
 }
 
-fn save(tx: &Transaction, task: &ScheduledTask) -> Result<()> {
+pub(crate) fn save(tx: &Transaction, task: &ScheduledTask) -> Result<()> {
     tx.execute(
         "INSERT INTO tasks VALUES (?1, ?2, ?3) ON CONFLICT (id) DO UPDATE SET data = excluded.data",
         params![task.id, task.server_id, write(task)?],
@@ -152,7 +152,7 @@ fn next(task: &ScheduledTask, after: i64) -> Result<Option<i64>> {
 }
 
 /// Check what somebody wrote, and work out when it runs.
-fn check(task: &mut ScheduledTask) -> Result<()> {
+pub(crate) fn check(task: &mut ScheduledTask) -> Result<()> {
     task.name = task.name.trim().to_owned();
     if !(1..=100).contains(&task.name.chars().count()) {
         return Err(wrong("the task needs a name of up to 100 characters"));

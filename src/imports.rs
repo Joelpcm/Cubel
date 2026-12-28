@@ -313,7 +313,7 @@ fn mc_version(root: &Path, level: &str) -> Option<String> {
     inside.or_else(library).or_else(named).or_else(world)
 }
 
-fn look(root: &Path) -> Found {
+pub(crate) fn look(root: &Path) -> Found {
     let mut warnings = Vec::new();
     let properties = fs::read(root.join("server.properties")).map(|raw| String::from_utf8_lossy(&raw).into_owned());
     if properties.is_err() {

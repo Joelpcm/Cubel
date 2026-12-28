@@ -71,11 +71,11 @@ pub struct Order {
 
 /// What a whole copy needs to be put back besides its files.
 #[derive(Serialize, Deserialize)]
-struct Before {
-    config: crate::proto::Server,
-    settings: crate::settings::Settings,
-    installed: Option<crate::install::Installed>,
-    pack: Option<crate::packs::Installed>,
+pub(crate) struct Before {
+    pub config: crate::proto::Server,
+    pub settings: crate::settings::Settings,
+    pub installed: Option<crate::install::Installed>,
+    pub pack: Option<crate::packs::Installed>,
 }
 
 pub fn list(tx: &Transaction, server: &str) -> Result<Vec<Backup>> {

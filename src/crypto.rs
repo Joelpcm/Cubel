@@ -43,11 +43,19 @@ pub async fn hash_password(password: String) -> anyhow::Result<String> {
 static NOBODY: LazyLock<String> =
     LazyLock::new(|| Argon2::default().hash_password(b"nobody").map(|hash| hash.to_string()).unwrap_or_default());
 
+/// Whether a hash comes from Cubel 0.0.x, and should be written again.
+pub fn is_old(hash: &str) -> bool {
+    hash.starts_with("$2")
+}
+
 /// Whether the password is the one of `hash`. Never, without a hash.
 pub async fn verify_password(password: String, hash: Option<String>) -> anyhow::Result<bool> {
     let known = hash.is_some();
     let matches = tokio::task::spawn_blocking(move || {
         let hash = hash.unwrap_or_else(|| NOBODY.clone());
+        if is_old(&hash) {
+            return bcrypt::verify(password, &hash).unwrap_or_default();
+        }
         PasswordHash::new(&hash).is_ok_and(|hash| Argon2::default().verify_password(password.as_bytes(), &hash).is_ok())
     })
     .await?;

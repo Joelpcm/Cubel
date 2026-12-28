@@ -66,12 +66,19 @@ impl Auth {
             .optional()
         })?;
         let (id, hash) = found.unzip();
-        let valid = crypto::verify_password(request.password, hash).await?;
+        let old = hash.as_deref().is_some_and(crypto::is_old);
+        let valid = crypto::verify_password(request.password.clone(), hash).await?;
         let Some(id) = id.filter(|_| valid) else {
             tracing::warn!("wrong user name or password from {}", cx.address);
             return Err(Error::new(Code::Unauthenticated, "wrong user name or password"));
         };
         attempt.succeeded();
+        if old {
+            let hash = crypto::hash_password(request.password).await?;
+            self.accounts
+                .db
+                .with(|tx| tx.execute("UPDATE users SET password_hash = ?2 WHERE id = ?1", params![id, hash]))?;
+        }
         let (token, expires) = self.accounts.open_session(&id)?;
         let user = self.accounts.db.with(|tx| accounts::find_user(tx, &id))?;
         Ok(LoginResponse { token, user, expires_at: Some(time(expires)) })

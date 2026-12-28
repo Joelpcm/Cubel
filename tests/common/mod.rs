@@ -9,7 +9,9 @@ use cubel::{
     config,
     db::Db,
     engine::{Engine, Lines, Spec, State, Usage},
+    faces::Faces,
     install::Installer,
+    modules::Modules,
     packs::Packs,
     proxy::Proxy,
     servers::Servers,
@@ -24,7 +26,7 @@ use std::{
     net::SocketAddr,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU16, Ordering::Relaxed},
     },
     time::Duration,
 };
@@ -38,9 +40,10 @@ pub async fn serve(router: Router) -> String {
     address
 }
 
-/// An engine that runs nothing: each container obeys the tests.
+/// An engine that runs nothing: each container obeys the tests. Also the port
+/// of the remote console, or 0.
 #[derive(Default)]
-pub struct Fake(Mutex<HashMap<String, Container>>);
+pub struct Fake(Mutex<HashMap<String, Container>>, pub AtomicU16);
 
 #[derive(Clone)]
 struct Container {
@@ -100,6 +103,11 @@ impl Engine for Fake {
         Ok(())
     }
 
+    async fn exec(&self, name: &str, command: &[&str]) -> anyhow::Result<(i64, String)> {
+        self.says(name, &format!("$ {}", command.last().unwrap()));
+        Ok((0, "done".into()))
+    }
+
     async fn stop(&self, name: &str, _: Duration) -> anyhow::Result<()> {
         self.ends(name, 137);
         Ok(())
@@ -134,7 +142,14 @@ impl Engine for Fake {
     }
 
     async fn usage(&self, _: &str) -> anyhow::Result<Usage> {
-        Ok(Usage { cpu_percent: 50.0, memory: 1 << 30 })
+        Ok(Usage { cpu_percent: 50.0, memory: 1 << 30, throttled_percent: 0.0 })
+    }
+
+    async fn port(&self, _: &str, _: u16) -> anyhow::Result<Option<u16>> {
+        Ok(match self.1.load(Relaxed) {
+            0 => None,
+            port => Some(port),
+        })
     }
 }
 
@@ -145,6 +160,7 @@ pub struct Panel {
     pub servers: Arc<Servers>,
     pub folder: tempfile::TempDir,
     pub proxy: Arc<Proxy>,
+    pub modules: Arc<Modules>,
 }
 
 pub const PASSWORD: &str = "correct horse";
@@ -170,10 +186,12 @@ impl Panel {
         let transfers = Transfers::new(accounts.clone(), folder.path().join("transfers")).unwrap();
         let tasks = Tasks::new(accounts.clone(), servers.clone()).unwrap();
         tasks.begin();
-        let (web, proxy) = api::router(&accounts, &servers, &tasks, &transfers, 8080);
+        let modules = Modules::new(&servers, folder.path()).unwrap();
+        let (web, proxy) = api::router(&accounts, &servers, &tasks, &transfers, &modules, Faces::new().unwrap(), 8080);
         proxy.begin().await;
+        modules.begin().await.unwrap();
         let url = serve(web).await;
-        Self { url, accounts, engine, servers, folder, proxy }
+        Self { url, accounts, engine, servers, folder, proxy, modules }
     }
 
     pub async fn call_from(&self, address: &str, token: &str, method: &str, body: Value) -> (u16, Value) {

@@ -35,6 +35,7 @@ const LABEL: &str = "cubel.config";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Port {
+    /// 0 lets the engine choose a free one.
     pub host: u16,
     pub container: u16,
     pub udp: bool,
@@ -56,10 +57,14 @@ pub struct Spec {
     pub image: String,
     pub command: Vec<String>,
     pub environment: Vec<String>,
-    /// Its folder in the machine.
+    /// Its folder in the machine. Without one it only has its mounts.
     pub home: PathBuf,
     pub mounts: Vec<Mount>,
     pub ports: Vec<Port>,
+    /// Ports that only this machine can reach, and that it finds in its own.
+    pub sees: Vec<Port>,
+    /// The program of its image instead of one of ours.
+    pub foreign: bool,
     pub memory_mb: u32,
     /// 0 is without a limit.
     pub cpus: f64,
@@ -81,6 +86,16 @@ pub struct Usage {
     /// 100 is one whole core.
     pub cpu_percent: f64,
     pub memory: u64,
+    /// How often it was stopped for reaching its limit of processor.
+    pub throttled_percent: f64,
+}
+
+/// What a container had used at some moment.
+struct Sample {
+    used: u64,
+    periods: u64,
+    throttled: u64,
+    at: Instant,
 }
 
 /// A line that a container wrote, and when in milliseconds.
@@ -96,6 +111,8 @@ pub trait Engine: Send + Sync {
     async fn state(&self, name: &str) -> Result<Option<State>>;
     /// Write a line in the console.
     async fn input(&self, name: &str, line: &str) -> Result<()>;
+    /// Run something else inside. Returns its code and what it said.
+    async fn exec(&self, name: &str, command: &[&str]) -> Result<(i64, String)>;
     /// Ask it to end, and kill it if it did not after `grace`.
     async fn stop(&self, name: &str, grace: Duration) -> Result<()>;
     /// Freeze it: it stays in memory without using any processor.
@@ -105,12 +122,13 @@ pub trait Engine: Send + Sync {
     /// The last lines and those to come, until it ends.
     fn lines(&self, name: &str, tail: u32) -> Lines;
     async fn usage(&self, name: &str) -> Result<Usage>;
+    /// The port of the machine that leads to one of a container.
+    async fn port(&self, name: &str, container: u16) -> Result<Option<u16>>;
 }
 
 pub struct Podman {
     api: Docker,
-    /// Nanoseconds of processor that each container had used, and when.
-    samples: Mutex<HashMap<String, (u64, Instant)>>,
+    samples: Mutex<HashMap<String, Sample>>,
 }
 
 /// Turn "there is none" and "it already was" into `None`.
@@ -158,7 +176,8 @@ fn body(spec: &Spec) -> ContainerCreateBody {
     let bind = |source: &Path, target: &str, read_only: bool| {
         format!("{}:{target}:{}", source.display(), if read_only { "ro" } else { "rw" })
     };
-    let mut binds = vec![bind(&spec.home, HOME, false)];
+    let own = (!spec.home.as_os_str().is_empty()).then(|| bind(&spec.home, HOME, false));
+    let mut binds: Vec<String> = own.into_iter().collect();
     binds.extend(spec.mounts.iter().map(|mount| bind(&mount.source, &mount.target, mount.read_only)));
     let key = |port: &Port| format!("{}/{}", port.container, if port.udp { "udp" } else { "tcp" });
     let mut bindings: HashMap<String, Option<Vec<PortBinding>>> = HashMap::new();
@@ -167,13 +186,21 @@ fn body(spec: &Spec) -> ContainerCreateBody {
             PortBinding { host_ip: port.local.then(|| "127.0.0.1".into()), host_port: Some(port.host.to_string()) };
         bindings.entry(key(port)).or_default().get_or_insert_default().push(binding);
     }
+    let mut network = "pasta".to_owned();
+    for (at, port) in spec.sees.iter().enumerate() {
+        let kind = if port.udp { "-U" } else { "-T" };
+        network += &format!("{}{kind},{}:{}", if at == 0 { ':' } else { ',' }, port.container, port.host);
+    }
     let memory = i64::from(spec.memory_mb) << 20;
+    // Programs that were not made for Cubel may write anywhere in their own
+    // container, and change to another user in it.
+    let ours = !spec.foreign;
     ContainerCreateBody {
         image: Some(spec.image.clone()),
-        entrypoint: Some(["sh", "-c", LAUNCH, "sh"].map(str::to_owned).into()),
-        cmd: Some(spec.command.clone()),
+        entrypoint: ours.then(|| ["sh", "-c", LAUNCH, "sh"].map(str::to_owned).into()),
+        cmd: (ours || !spec.command.is_empty()).then(|| spec.command.clone()),
         env: Some(spec.environment.clone()),
-        working_dir: Some(HOME.into()),
+        working_dir: ours.then(|| HOME.into()),
         labels: Some(HashMap::from([(LABEL.into(), spec.fingerprint.clone())])),
         exposed_ports: Some(bindings.keys().cloned().collect()),
         host_config: Some(HostConfig {
@@ -181,10 +208,10 @@ fn body(spec: &Spec) -> ContainerCreateBody {
             port_bindings: Some(bindings),
             // Each container on its own, and seeing the real address of who
             // connects, which a shared network would hide.
-            network_mode: Some("pasta".into()),
-            cap_drop: Some(vec!["ALL".into()]),
+            network_mode: Some(network),
+            cap_drop: ours.then(|| vec!["ALL".into()]),
             security_opt: Some(vec!["no-new-privileges".into(), "label=disable".into()]),
-            readonly_rootfs: Some(true),
+            readonly_rootfs: Some(ours),
             // Java loads libraries that it unpacks there.
             tmpfs: Some(HashMap::from([("/tmp".into(), "rw,exec,nosuid,nodev,size=512m".into())])),
             pids_limit: Some(4096),
@@ -243,8 +270,15 @@ impl Engine for Podman {
     }
 
     async fn input(&self, name: &str, line: &str) -> Result<()> {
+        match self.exec(name, &["sh", "-c", TYPE, "sh", line]).await? {
+            (0, _) => Ok(()),
+            (_, said) => bail!("the console did not accept it: {}", said.trim()),
+        }
+    }
+
+    async fn exec(&self, name: &str, command: &[&str]) -> Result<(i64, String)> {
         let config = ExecConfig {
-            cmd: Some(["sh", "-c", TYPE, "sh", line].map(str::to_owned).into()),
+            cmd: Some(command.iter().map(|part| part.to_string()).collect()),
             attach_stdout: Some(true),
             attach_stderr: Some(true),
             ..Default::default()
@@ -258,10 +292,7 @@ impl Engine for Podman {
                 said.push_str(&chunk?.to_string());
             }
         }
-        match self.api.inspect_exec(&exec.id).await?.exit_code {
-            Some(0) => Ok(()),
-            _ => bail!("the console did not accept it: {}", said.trim()),
-        }
+        Ok((self.api.inspect_exec(&exec.id).await?.exit_code.unwrap_or(-1), said))
     }
 
     async fn stop(&self, name: &str, grace: Duration) -> Result<()> {
@@ -310,15 +341,31 @@ impl Engine for Podman {
         let memory = stats.memory_stats.unwrap_or_default();
         // The kernel takes back the copies of files when it needs the memory.
         let cache = memory.stats.as_ref().and_then(|stats| stats.get("inactive_file").copied()).unwrap_or_default();
-        let used = stats.cpu_stats.and_then(|cpu| cpu.cpu_usage?.total_usage).unwrap_or_default();
-        let last = self.samples.lock().insert(name.to_owned(), (used, Instant::now()));
-        let cpu_percent = match last {
-            Some((before, at)) if before <= used => {
-                (used - before) as f64 / at.elapsed().as_nanos().max(1) as f64 * 100.0
-            }
-            _ => 0.0,
+        let cpu = stats.cpu_stats.unwrap_or_default();
+        let limits = cpu.throttling_data.unwrap_or_default();
+        let new = Sample {
+            used: cpu.cpu_usage.and_then(|usage| usage.total_usage).unwrap_or_default(),
+            periods: limits.periods.unwrap_or_default(),
+            throttled: limits.throttled_periods.unwrap_or_default(),
+            at: Instant::now(),
         };
-        Ok(Usage { cpu_percent, memory: memory.usage.unwrap_or_default().saturating_sub(cache) })
+        let mut samples = self.samples.lock();
+        let (mut cpu_percent, mut throttled_percent) = (0.0, 0.0);
+        if let Some(old) = samples.get(name).filter(|old| old.used <= new.used) {
+            cpu_percent = (new.used - old.used) as f64 / old.at.elapsed().as_nanos().max(1) as f64 * 100.0;
+            let periods = new.periods.saturating_sub(old.periods).max(1);
+            throttled_percent = new.throttled.saturating_sub(old.throttled) as f64 / periods as f64 * 100.0;
+        }
+        samples.insert(name.to_owned(), new);
+        let memory = memory.usage.unwrap_or_default().saturating_sub(cache);
+        Ok(Usage { cpu_percent, memory, throttled_percent })
+    }
+
+    async fn port(&self, name: &str, container: u16) -> Result<Option<u16>> {
+        let Some(info) = existing(self.api.inspect_container(name, None).await)? else { return Ok(None) };
+        let ports = info.network_settings.and_then(|network| network.ports).unwrap_or_default();
+        let bindings = ports.get(&format!("{container}/tcp")).cloned().flatten().unwrap_or_default();
+        Ok(bindings.first().and_then(|binding| binding.host_port.as_ref()?.parse().ok()))
     }
 }
 
@@ -398,5 +445,11 @@ mod tests {
         assert!(host.security_opt.unwrap().contains(&"no-new-privileges".into()));
         assert_eq!((host.readonly_rootfs, host.privileged), (Some(true), None));
         assert_eq!((host.memory, host.memory_swap), (Some(1 << 30), Some(1 << 30)));
+        assert_eq!((host.network_mode, host.binds), (Some("pasta".into()), Some(vec![])));
+        let port = |container, host, udp| Port { host, container, udp, local: true };
+        let sees = vec![port(25565, 40000, false), port(24454, 24454, true)];
+        let host = body(&Spec { sees, foreign: true, ..Default::default() }).host_config.unwrap();
+        assert_eq!(host.network_mode.unwrap(), "pasta:-T,25565:40000,-U,24454:24454");
+        assert!(host.privileged.is_none() && host.security_opt.unwrap().contains(&"no-new-privileges".into()));
     }
 }

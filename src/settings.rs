@@ -116,7 +116,7 @@ fn pair(line: &str) -> Option<(&str, &str)> {
     line.split_once('=').map(|(key, value)| (key.trim(), value.trim()))
 }
 
-fn in_file(file: &str, prop: &str) -> Option<String> {
+pub fn in_file(file: &str, prop: &str) -> Option<String> {
     let mut values = file.lines().filter_map(pair).filter(|(key, _)| *key == prop);
     values.next_back().map(|(_, value)| unescape(value))
 }
@@ -174,7 +174,7 @@ fn escape(value: &str, unicode: bool) -> String {
 }
 
 /// `server.properties` with what the panel decides, keeping the rest of it.
-pub fn server_properties(old: &str, server: &Server, settings: &Settings) -> String {
+pub fn server_properties(old: &str, server: &Server, settings: &Settings, password: &str) -> String {
     let mut wanted: BTreeMap<&str, String> = BTreeMap::new();
     for setting in SETTINGS.iter().filter(|setting| !setting.prop.is_empty()) {
         if let Some(value) = settings.get(setting.key) {
@@ -188,6 +188,11 @@ pub fn server_properties(old: &str, server: &Server, settings: &Settings) -> Str
     // The port outside the container is the one that changes.
     wanted.insert("server-port", GAME_PORT.to_string());
     wanted.remove("server-ip");
+    // The panel asks things that way. Nobody else reaches it.
+    wanted.insert("enable-rcon", "true".into());
+    wanted.insert("rcon.port", crate::rcon::PORT.to_string());
+    wanted.insert("rcon.password", password.into());
+    wanted.insert("broadcast-rcon-to-ops", text(settings, "broadcastRconToOps").into());
     if flag(settings, "enableAutopause") {
         // The game thinks that it hung while it was frozen, and ends itself.
         wanted.insert("max-tick-time", "-1".into());
@@ -291,14 +296,15 @@ mod tests {
             ("customServerProperties", "text-filtering-config=a\nserver-port=99"),
         ]);
         let server = Server { max_players: 7, ..Default::default() };
-        let new = server_properties(old, &server, &settings);
+        let new = server_properties(old, &server, &settings, "secret");
         assert_eq!(
             new,
-            "#Minecraft server properties\nfuture=yes\npvp=true\nmax-players=7\n\
-             motd=Hola\\nop-permission-level=4 \\\\o/ ñ\nserver-port=25565\ntext-filtering-config=a\n"
+            "#Minecraft server properties\nfuture=yes\npvp=true\nbroadcast-rcon-to-ops=false\nenable-rcon=true\n\
+             max-players=7\nmotd=Hola\\nop-permission-level=4 \\\\o/ ñ\nrcon.password=secret\nrcon.port=25575\n\
+             server-port=25565\ntext-filtering-config=a\n"
         );
         assert_eq!(in_file(&new, "motd").as_deref(), Some("Hola\nop-permission-level=4 \\o/ ñ"));
-        assert_eq!(server_properties(&new, &server, &settings), new);
+        assert_eq!(server_properties(&new, &server, &settings, "secret"), new);
         assert_eq!(unescape(&escape("ñ😀", true)), "ñ");
     }
 

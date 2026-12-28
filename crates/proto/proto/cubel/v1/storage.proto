@@ -664,16 +664,6 @@ enum NetworkTransport {
   NETWORK_TRANSPORT_UDP = 2 [(cubel.options.v1.value) = {label: "UDP"}];
 }
 
-// How a failed config field check is treated
-enum ModuleConfigSeverity {
-  option (cubel.options.v1.enum_type) = {label: "Severity"};
-  MODULE_CONFIG_SEVERITY_UNSPECIFIED = 0 [(cubel.options.v1.value) = {label: "Unknown"}];
-  // Prompt the user but allow proceeding
-  MODULE_CONFIG_SEVERITY_WARN = 1 [(cubel.options.v1.value) = {label: "Warning"}];
-  // Block create and update until fixed
-  MODULE_CONFIG_SEVERITY_DENY = 2 [(cubel.options.v1.value) = {label: "Deny"}];
-}
-
 // Input widget and value kind for a config field
 enum ModuleConfigFieldType {
   option (cubel.options.v1.enum_type) = {label: "Field Type"};
@@ -790,6 +780,7 @@ message ModuleConfigOption {
 
 // ModuleConfigField is a typed config input declared by a template.
 message ModuleConfigField {
+  reserved 15;
   // Env variable name. Also the field identity.
   string env = 1;
   // Display label. Falls back to env when empty.
@@ -818,15 +809,13 @@ message ModuleConfigField {
   string placeholder = 13;
   // Optional subsection heading in the form.
   string group = 14;
-  // Violation handling. Defaults to warn when unspecified.
-  ModuleConfigSeverity severity = 15;
 }
 
 // ModuleDependency declares a dependency on another module.
 message ModuleDependency {
   // ID of the module this module depends on.
   string module_id = 1;
-  // Wait for dependency health check before starting.
+  // Wait until it answers before starting.
   bool wait_for_healthy = 2;
   // Max seconds to wait, 0 means 60.
   int32 timeout_seconds = 3;
@@ -1157,6 +1146,7 @@ message MetricsSample {
 
 // ModuleTemplate defines a reusable blueprint for creating module instances.
 message ModuleTemplate {
+  reserved 9, 10, 12, 19, 21, 25, 26, 30, 31, 32;
   // Unique identifier.
   string id = 1;
   // Display name.
@@ -1173,14 +1163,8 @@ message ModuleTemplate {
   map<string, string> default_env = 7;
   // Default volume mounts.
   repeated VolumeMount default_volumes = 8;
-  // HTTP path for health checks (e.g., "/health").
-  string health_check_path = 9;
-  // Health check port, 0 uses first configured port.
-  int32 health_check_port = 10;
   // Whether instances must be attached to a server.
   bool requires_server = 11;
-  // Whether instances can be proxied through the server's hostname.
-  bool supports_proxy = 12;
   // Lucide icon name for UI display.
   string icon = 13;
   // Category for grouping templates (e.g., "monitoring", "maps").
@@ -1193,38 +1177,25 @@ message ModuleTemplate {
   google.protobuf.Timestamp updated_at = 17;
   // Default port configurations.
   repeated NetworkPort ports = 18;
-  // Template IDs this module commonly depends on.
-  repeated string suggested_dependencies = 19;
   // Default event hooks for server lifecycle integration.
   repeated ModuleEventHook default_hooks = 20;
-  // Custom key-value metadata. Values support alias substitution.
-  map<string, string> metadata = 21;
   // Optional CMD override to run in the container
   string default_cmd = 22;
   // Default access URL templates
   repeated string default_access_urls = 23;
   // Default memory allocation in MB
   int32 default_memory = 24;
-  // Default UID to run the container
-  string default_uid = 25;
-  // Default GID to run the container
-  string default_gid = 26;
   // Command execd in the container after start
   string default_init_command = 27;
   // Delay after healthy before init command runs
   int32 default_init_command_delay = 28;
   // Whether to restart the container after init command completes
   bool default_restart_after_init = 29;
-  // Container security options (e.g., "seccomp=unconfined")
-  repeated string default_security_opt = 30;
-  // Whether instances run panel wide without a server.
-  bool global = 31;
-  // Container dir an uploaded cert pair mounts into
-  string cert_mount_path = 32;
 }
 
 // Module represents a running module instance attached to a server.
 message Module {
+  reserved 5, 15, 41, 45, 26, 27, 28, 30, 35, 36, 40, 44, 46;
   // Unique identifier.
   string id = 1;
   // Display name.
@@ -1233,13 +1204,11 @@ message Module {
   string server_id = 3;
   // ID of the template this module was created from.
   string template_id = 4;
-  // Docker container ID when running.
-  string container_id = 5;
   // Current runtime status.
   ModuleStatus status = 6;
   // Environment variable overrides.
   map<string, string> env_overrides = 8;
-  // Volume mount overrides.
+  // Volume mounts.
   repeated VolumeMount volume_overrides = 9;
   // Memory limit in MB.
   int32 memory = 10;
@@ -1251,8 +1220,6 @@ message Module {
   bool follow_server_lifecycle = 13;
   // Run independently of server lifecycle.
   bool detached = 14;
-  // Path to module's persistent data directory.
-  string data_path = 15;
   // When this module was created.
   google.protobuf.Timestamp created_at = 16;
   // When this module was last updated.
@@ -1273,16 +1240,8 @@ message Module {
   repeated NetworkPort ports = 24;
   // Module dependencies.
   repeated ModuleDependency dependencies = 25;
-  // Seconds between health checks.
-  int32 health_check_interval = 26;
-  // Seconds to wait for health check response.
-  int32 health_check_timeout = 27;
-  // Failed checks before marking unhealthy.
-  int32 health_check_retries = 28;
   // Event hooks for server lifecycle integration.
   repeated ModuleEventHook event_hooks = 29;
-  // Custom key-value metadata. Values support alias substitution.
-  map<string, string> metadata = 30;
   // Optional CMD override to run in the container
   string cmd_override = 31;
   // Access URL templates
@@ -1291,29 +1250,19 @@ message Module {
   string created_by_user_id = 33;
   // Username of the user who created this module (for display).
   string created_by_username = 34;
-  // UID to run the container
-  string uid = 35;
-  // GID to run the container
-  string gid = 36;
   // Command to exec inside the container after start
   string init_command = 37;
   // Delay after healthy before init command runs
   int32 init_command_delay = 38;
   // Whether to restart the container after init command completes
   bool restart_after_init = 39;
-  // Api token minted for this module's container
-  string token_id = 40;
-  // Never leaves the panel
-  reserved 41;
-  reserved "token_plaintext";
   ModuleTemplate template = 43;
-  // Pem chain mounted into the container
-  string cert_pem = 44;
-  // Never leaves the panel
-  reserved 45;
-  reserved "key_pem";
-  // Log type override for module container (e.g., "local", "json-file")
-  string log_driver = 46;
+  // Its settings changed since it started
+  bool restart_needed = 47;
+  // Why it is not running, if it failed
+  string problem = 48;
+  // The access URLs with their values
+  repeated string addresses = 49;
 }
 
 // Indexed modpack metadata
@@ -1486,7 +1435,7 @@ message ServerProperties {
   }];
   optional bool enable_agent = 10 [(cubel.options.v1.prop) = {
     default_value: "true"
-    desc: "Enable the Cubel agent (live telemetry, console during boot, crash reporting; attaches a telemetry javaagent to the server JVM, any loader or version)"
+    desc: "Measure from inside how the game goes: ticks per second, memory of Java and its pauses. It changes nothing of the game"
     input: "checkbox"
     label: "Enable Cubel Agent"
     category: "jvm"
@@ -1575,20 +1524,6 @@ message ServerProperties {
     desc: "What to pass to Java instead of the jar (e.g. -cp classpath MainClass)"
     input: "text"
     label: "Custom JAR Execution"
-    category: "server"
-  }];
-  optional string icon = 24 [(cubel.options.v1.prop) = {
-    default_value: ""
-    desc: "URL to a server icon image (converted to server-icon.png)"
-    input: "text"
-    label: "Server Icon"
-    category: "server"
-  }];
-  optional bool override_icon = 25 [(cubel.options.v1.prop) = {
-    default_value: "false"
-    desc: "Override existing server icon"
-    input: "checkbox"
-    label: "Override Icon"
     category: "server"
   }];
   optional bool force_provision = 26 [(cubel.options.v1.prop) = {
@@ -2190,35 +2125,18 @@ message ServerProperties {
     label: "Enforce Whitelist"
     category: "whitelist"
   }];
-  optional bool enable_rcon = 99 [(cubel.options.v1.prop) = {
-    prop: "enable-rcon"
-    default_value: "false"
-    desc: "Remote console for other programs. The panel does not need it"
-    input: "checkbox"
-    label: "Enable RCON"
-    category: "rcon"
-  }];
   optional string rcon_password = 100 [(cubel.options.v1.prop) = {
     prop: "rcon.password"
     default_value: ""
-    desc: "RCON password (MUST be changed)"
+    desc: "Only to give orders from other programs: they need this password and an additional port to the 25575 of the server. The panel makes its own if it is empty"
     input: "password"
     label: "RCON Password"
-    category: "rcon"
-    required: true
-  }];
-  optional int32 rcon_port = 101 [(cubel.options.v1.prop) = {
-    prop: "rcon.port"
-    default_value: "25575"
-    desc: "RCON port"
-    input: "number"
-    label: "RCON Port"
     category: "rcon"
   }];
   optional bool broadcast_rcon_to_ops = 102 [(cubel.options.v1.prop) = {
     prop: "broadcast-rcon-to-ops"
-    default_value: "true"
-    desc: "Broadcast RCON to ops"
+    default_value: "false"
+    desc: "Tell the operators inside the game what is done from the panel or by RCON"
     input: "checkbox"
     label: "Broadcast RCON to OPs"
     category: "rcon"

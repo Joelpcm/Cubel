@@ -218,9 +218,12 @@ impl Shared {
                 let result = CommandResultMessage { server_id, success, error, output: String::new() };
                 Some(message(Say::CommandResult(result)))
             }
-            // The agent of a later phase knows them.
             Ask::CommandCompletions(CommandCompletionsMessage { server_id, command }) => {
-                let result = CommandCompletionsResultMessage { server_id, command, tokens: Vec::new() };
+                if !may(caller, ActionType::Read, &server_id) {
+                    return Some(failure("there is no such server for you"));
+                }
+                let tokens = self.servers.complete(&server_id, &command).await;
+                let result = CommandCompletionsResultMessage { server_id, command, tokens };
                 Some(message(Say::CommandCompletionsResult(result)))
             }
             Ask::Auth(_) => None,
@@ -251,20 +254,16 @@ async fn send_console(servers: Arc<Servers>, server_id: String, tail: usize, out
 }
 
 async fn send_metrics(servers: Arc<Servers>, server_id: String, out: mpsc::Sender<Message>) {
-    let mut tick = interval(METRICS);
+    let (mut tick, mut before) = (interval(METRICS), None);
     loop {
         tick.tick().await;
-        let Ok(record) = servers.find(&server_id) else { return };
-        let server = servers.show(&record);
-        let sample = MetricsSample {
-            timestamp: Some(crate::accounts::time(crate::db::now())),
-            players: server.players_online,
-            cpu_percent: server.cpu_percent,
-            memory_mb: server.memory_usage as f64 / f64::from(1 << 20),
-            disk_bytes: server.disk_usage,
-            server_id: server_id.clone(),
-            ..Default::default()
-        };
+        if servers.find(&server_id).is_err() {
+            return;
+        }
+        // One that is stopped has nothing new.
+        let last = servers.metrics.last(&server_id).filter(|one| one.timestamp != before);
+        let Some(sample) = last else { continue };
+        before = sample.timestamp;
         let metrics = MetricsMessage { server_id: server_id.clone(), sample: Some(sample) };
         if out.send(message(Say::Metrics(metrics))).await.is_err() {
             return;

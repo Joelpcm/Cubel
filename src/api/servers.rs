@@ -3,6 +3,7 @@
 use crate::{
     accounts::{Accounts, Caller},
     connect::{Code, Context, Error, Result, Service},
+    faces::{read_image, write_png},
     kept::{self, Kept},
     packs::outside,
     proto::*,
@@ -12,6 +13,7 @@ use crate::{
     transfers::Transfers,
 };
 use axum::Router;
+use base64::Engine as _;
 use serde_json::json;
 use std::{collections::HashMap, sync::Arc};
 
@@ -46,6 +48,12 @@ pub fn router(accounts: &Arc<Accounts>, servers: &Arc<Servers>, transfers: &Arc<
         .method(call::DiscardServerImport, Api::discard_import)
         .method(call::GetServerActions, Api::actions)
         .method(call::DismissModpackUpdate, Api::dismiss_update)
+        .method(call::UploadServerIcon, Api::icon)
+        .method(call::GetServerPerformanceReport, Api::findings)
+        .method(call::DismissPerformanceFinding, Api::dismiss_finding)
+        .method(call::GetServerMetricsHistory, Api::metrics)
+        .method(call::GetCommandCompletions, Api::complete)
+        .method(call::IsCommandCompletionAvailable, Api::completes)
         .router();
     let properties = Service::new(accounts, api())
         .method(properties_service::GetServerProperties, Api::settings)
@@ -65,8 +73,7 @@ pub fn router(accounts: &Arc<Accounts>, servers: &Arc<Servers>, transfers: &Arc<
 fn check_volumes(caller: &Caller, wanted: Option<&DockerOverrides>, had: Option<&DockerOverrides>) -> Result<()> {
     let volumes = |overrides: Option<&DockerOverrides>| overrides.map(|own| own.volumes.clone()).unwrap_or_default();
     let (wanted, had) = (volumes(wanted), volumes(had));
-    let administrator = caller.access.allows(ResourceType::Unspecified, ActionType::Unspecified, crate::access::ALL);
-    if administrator || wanted.iter().all(|volume| had.contains(volume)) {
+    if caller.access.is_administrator() || wanted.iter().all(|volume| had.contains(volume)) {
         Ok(())
     } else {
         Err(Error::new(Code::PermissionDenied, "only administrators can give a server folders of the machine"))
@@ -128,11 +135,12 @@ impl Api {
         _: GetNextAvailablePortRequest,
     ) -> Result<GetNextAvailablePortResponse> {
         let all = self.servers.list()?;
-        let port = servers::free_port(&all, &self.servers.routing())
+        let port = self
+            .servers
+            .free_port(&all)?
             .ok_or_else(|| Error::new(Code::ResourceExhausted, "there are no free ports"))?
             .into();
-        let used_ports =
-            servers::used_ports(&all, &self.servers.routing()).into_iter().map(|port| UsedPort { port }).collect();
+        let used_ports = self.servers.used_ports(&all)?.into_iter().map(|port| UsedPort { port }).collect();
         Ok(GetNextAvailablePortResponse { port, used_ports })
     }
 
@@ -174,7 +182,7 @@ impl Api {
             pack = version.id;
         }
         let port = match request.port {
-            0 => servers::free_port(&self.servers.list()?, &self.servers.routing()).unwrap_or_default().into(),
+            0 => self.servers.free_port(&self.servers.list()?)?.unwrap_or_default().into(),
             port => port,
         };
         let memory = match request.memory {
@@ -455,6 +463,81 @@ impl Api {
             Ok(())
         })?;
         Ok(DismissModpackUpdateResponse { server: self.show(&record) })
+    }
+
+    async fn icon(self: Arc<Self>, cx: Context, request: UploadServerIconRequest) -> Result<UploadServerIconResponse> {
+        self.servers.find(&request.id)?;
+        let png = tokio::task::spawn_blocking(move || {
+            let image = read_image(&request.image, 8192)?;
+            // The game only takes this size.
+            let image = image.resize_to_fill(64, 64, image::imageops::FilterType::Lanczos3);
+            write_png(&image.to_rgba8())
+        });
+        let png = png.await.map_err(Error::internal)?.map_err(|_| wrong("that is not an image"))?;
+        self.servers.files(&request.id)?.write("server-icon.png", &png).map_err(Error::internal)?;
+        self.servers.act(&request.id, &cx.caller()?.user.username, ServerActionKind::IconUpload, "");
+        let favicon = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png));
+        Ok(UploadServerIconResponse { favicon })
+    }
+
+    async fn findings(
+        self: Arc<Self>,
+        _: Context,
+        request: GetServerPerformanceReportRequest,
+    ) -> Result<GetServerPerformanceReportResponse> {
+        let agent_connected = self.servers.show(&self.servers.find(&request.id)?).agent_connected;
+        Ok(GetServerPerformanceReportResponse { findings: self.servers.findings(&request.id)?, agent_connected })
+    }
+
+    async fn dismiss_finding(
+        self: Arc<Self>,
+        _: Context,
+        request: DismissPerformanceFindingRequest,
+    ) -> Result<DismissPerformanceFindingResponse> {
+        let found = self.servers.findings(&request.id)?;
+        let found = found.iter().find(|one| one.id == request.finding_id);
+        self.accounts.db.with(|tx| match found {
+            Some(one) if !request.restore => tx.execute(
+                "INSERT OR REPLACE INTO dismissed VALUES (?1, ?2, ?3)",
+                rusqlite::params![request.id, one.id, one.epoch],
+            ),
+            _ => tx.execute(
+                "DELETE FROM dismissed WHERE server_id = ?1 AND finding = ?2",
+                [&request.id, &request.finding_id],
+            ),
+        })?;
+        Ok(DismissPerformanceFindingResponse {})
+    }
+
+    async fn metrics(
+        self: Arc<Self>,
+        _: Context,
+        request: GetServerMetricsHistoryRequest,
+    ) -> Result<GetServerMetricsHistoryResponse> {
+        self.servers.find(&request.id)?;
+        let second = |at: Option<crate::Timestamp>| at.map(|at| at.seconds);
+        let (from, to, resolution) = (second(request.from), second(request.to), request.resolution.max(0).into());
+        let (samples, resolution) =
+            self.servers.metrics.history(&self.accounts.db, &request.id, from, to, resolution)?;
+        Ok(GetServerMetricsHistoryResponse { samples, resolution: resolution as i32 })
+    }
+
+    async fn complete(
+        self: Arc<Self>,
+        _: Context,
+        request: GetCommandCompletionsRequest,
+    ) -> Result<GetCommandCompletionsResponse> {
+        self.servers.find(&request.id)?;
+        Ok(GetCommandCompletionsResponse { tokens: self.servers.complete(&request.id, &request.command).await })
+    }
+
+    async fn completes(
+        self: Arc<Self>,
+        _: Context,
+        request: IsCommandCompletionAvailableRequest,
+    ) -> Result<IsCommandCompletionAvailableResponse> {
+        let available = self.servers.ask(&request.id, &["help help"]).await.is_ok();
+        Ok(IsCommandCompletionAvailableResponse { available })
     }
 
     async fn kept(self: Arc<Self>, _: Context, request: ListKeptSettingsRequest) -> Result<ListKeptSettingsResponse> {

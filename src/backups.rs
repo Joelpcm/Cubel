@@ -183,11 +183,16 @@ impl Servers {
                 if !line.is_command
                     && (line.message.contains("Saved the game") || line.message.contains("Saved the world"))
                 {
-                    return;
+                    return true;
+                }
+                // Folia does not have these commands.
+                if line.message.rsplit("]: ").next() == Some("save-all flush<--[HERE]") {
+                    return false;
                 }
             }
+            false
         };
-        if tokio::time::timeout(SAVING, saved).await.is_err() {
+        if !tokio::time::timeout(SAVING, saved).await.unwrap_or_default() {
             live.say("warn", "the game did not say that it saved the world: the backup has what it wrote until now");
         }
         paused

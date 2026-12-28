@@ -1,6 +1,6 @@
 # Rewriting the backend in Rust
 
-Status: phases 1 to 8 done, on `feat/rust-backend`. The Go backend stays in the
+Status: phases 1 to 9 done, and the modules of phase 10, on `feat/rust-backend`. The Go backend stays in the
 repository, and keeps being the one that is released, until the Rust one does
 everything it does.
 
@@ -90,10 +90,9 @@ Phase 12 is the first point where the Rust version can be released.
   version of Java comes from Mojang, and only a known one can be chosen.
 - The console is a pipe inside the container, not its input: attaching to the
   input and leaving closes it, which would end the server when the panel restarts.
-  RCON is not needed, so it is off unless somebody wants it for other programs.
+  RCON is only for the answers of commands, and only listens inside the machine.
 - Each server has its own network (pasta), so it sees the real address of players
-  and cannot reach other containers. Phase 10 must connect modules through the
-  ports of the machine.
+  and cannot reach other containers.
 - Options of Docker that open doors to the machine (`privileged`, devices,
   capabilities, network mode...) are gone. Additional folders are only for
   administrators. The user and group of the server, JMX and installers from any
@@ -157,6 +156,27 @@ Phase 12 is the first point where the Rust version can be released.
   when waking.
 - The public address is asked to checkip.amazonaws.com, only when somebody opens the
   map of the network, once an hour at most.
+- The Java agent (`agent/`, a small jar that `build.sh` makes) only measures: it
+  opens no port and changes nothing of the game. TPS comes from the times of the last
+  100 ticks. Folia has no such list, so there it is not known.
+- Pings of players come from `ss`, so the machine needs `iproute2`.
+- Metrics are kept each few seconds for an hour, then averaged for a week and a year.
+- The advice of health comes from fixed rules. One that was dismissed returns if what
+  it says changes.
+- Command completion comes from the help of the game itself.
+- Faces of players come from Mojang and GeyserMC, through the panel. Statistics need
+  1.13 or newer; for who is outside, they are the last that the game saved.
+- Folia has no command to save, so its backups warn that the world was in use.
+- Modules run the programs of their authors (Geyser, BlueMap, playit), checked by
+  their sums, in the same official Java images. DiscoPanel's images are not used.
+- A module does not share the network of its server: it sees one port of the machine
+  that always leads to that server, through the proxy, and wakes it if it sleeps.
+- Modules get no token of the panel. Folders of the machine are only for
+  administrators; those of a server need permission over its files, and commands
+  need permission to command. Passwords are never shown again.
+- Cubel writes the key that Geyser and Floodgate share, and installs Floodgate and
+  ViaVersion in the server. It turns off `enforceSecureProfile`, which Bedrock players
+  cannot meet, unless the owner chose it.
 
 ## Checked for real
 
@@ -165,13 +185,15 @@ stops real servers. On 2026-12-28 these passed: Vanilla 1.21.11 and 1.8.9; Paper
 Folia, Purpur and Fabric 1.21.11; Quilt, NeoForge and Forge 1.21.1; NeoForge and
 Forge 1.20.1; Forge 1.12.2; and the modpack Cobblemon for Fabric. Backups with the game running and scripts
 passed on Paper 1.21.11 and Vanilla 1.8.9. The proxy started, froze and woke a Paper
-1.21.11, which saw the real address of the player. CurseForge is only
+1.21.11, which saw the real address of the player. The agent, health and completion
+passed on all of those loaders. Geyser with Floodgate, BlueMap and playit started next
+to a Paper 1.21.11, but nobody has joined from Bedrock, and playit only had a wrong
+key. CurseForge is only
 tested against a fake one, because a key is needed.
 
 ## Pending
 
-- Who owns a module (`Accounts::admit` refuses them until phase 10).
 - A task on the event of deleting a server may not run: the server is gone first.
-- Settings that are kept but do nothing yet: icon, Doctor.
+- Settings that are kept but do nothing yet: Doctor.
 - Lists of versions of each loader, to choose instead of typing.
 - Hybrids with a published source: Arclight, Mohist, Youer, Banner, Ketting.

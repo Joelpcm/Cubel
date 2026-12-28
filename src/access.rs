@@ -33,6 +33,11 @@ impl Access {
         self.has(resource as i32, action as i32, object)
     }
 
+    /// Whether it may do everything.
+    pub fn is_administrator(&self) -> bool {
+        self.allows(ResourceType::Unspecified, ActionType::Unspecified, ALL)
+    }
+
     /// Whether it may do something to at least one object.
     pub fn allows_some(&self, resource: ResourceType, action: ActionType) -> bool {
         self.matching(resource as i32, action as i32).next().is_some()

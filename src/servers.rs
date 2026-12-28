@@ -5,21 +5,26 @@ use crate::{
     accounts::{Accounts, time},
     backups::{Operation, Order},
     catalog::Version,
+    completion,
     connect::{Code, Error, Result},
     crypto,
     db::{self, now},
     engine::{Engine, HOME, Line, Mount, Port, Spec, Usage},
     events::{self, Event},
+    health::{self, Inside},
     imports::Imports,
     install::{Installed, Installer, Launch, Progress, Wanted, java_image, job_name},
     kept,
+    metrics::{Metrics, STEP},
+    modules,
     packs::{self, Packs},
-    ping,
+    ping, players,
     proto::{
-        BackupReason, BackupScope, LogEntry, ModLoader, ModuleProtocol, Server, ServerAction, ServerActionKind,
-        ServerStatus as Status, TriggeredEventType as Kind,
+        BackupReason, BackupScope, CommandToken, LogEntry, MetricsSample, ModLoader, ModuleProtocol,
+        PerformanceFinding, Server, ServerAction, ServerActionKind, ServerStatus as Status, TriggeredEventType as Kind,
     },
-    proxy,
+    proxy::{self, Count},
+    rcon::{self, Rcon},
     rooted::Rooted,
     routing::{Routing, is_page},
     settings::{self, GAME_PORT, Settings, flag, number, text},
@@ -28,12 +33,15 @@ use futures_util::StreamExt;
 use parking_lot::{Mutex, RwLock};
 use rusqlite::{OptionalExtension, Transaction, params};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
     sync::{
         Arc,
-        atomic::{AtomicI64, Ordering::SeqCst},
+        atomic::{
+            AtomicI64,
+            Ordering::{Relaxed, SeqCst},
+        },
     },
     time::{Duration, Instant},
 };
@@ -51,6 +59,11 @@ const KEPT_ACTIONS: i64 = 2000;
 /// Added to the settings that a container started with when it expects to be
 /// told who is behind the proxy.
 const TOLD: &str = "+told";
+/// It measures the game from inside. Its source is in the folder `agent`.
+const AGENT: &[u8] = include_bytes!("../agent/agent.jar");
+/// Where a container sees the agent and the folder where it writes.
+const AGENT_THERE: &str = "/cubel/agent.jar";
+const RUN_THERE: &str = "/cubel/run";
 const DEFAULTS: &str = "servers.defaults";
 
 /// What is kept of a server.
@@ -75,6 +88,9 @@ pub(crate) struct Live {
     pub(crate) operation: Arc<Operation>,
     /// Players that the proxy is bringing or keeps inside.
     pub(crate) guests: AtomicI64,
+    pub(crate) count: Arc<Count>,
+    /// To ask things to the game.
+    rcon: tokio::sync::Mutex<Option<Rcon>>,
     /// Held while it freezes or wakes.
     freezing: tokio::sync::Mutex<()>,
 }
@@ -88,8 +104,14 @@ struct Seen {
     /// Identifies the settings that it is running with.
     fingerprint: String,
     failures: VecDeque<Instant>,
-    /// Who is inside, by what the console says.
-    players: BTreeSet<String>,
+    inside: Option<Inside>,
+    /// Who is inside and since when, by what the console says.
+    players: BTreeMap<String, i64>,
+    /// Where each one joined from, and through the proxy.
+    addresses: HashMap<String, SocketAddr>,
+    behind: HashMap<String, SocketAddr>,
+    /// What went through the proxy when it was last looked at.
+    passed: [i64; 3],
     /// Since when nobody is, and whether somebody was.
     empty: Option<(Instant, bool)>,
 }
@@ -110,6 +132,10 @@ pub struct Servers {
     pub imports: Imports,
     folder: PathBuf,
     pub(crate) backups: PathBuf,
+    /// What the games write for the panel while they run.
+    run: PathBuf,
+    agent: PathBuf,
+    pub metrics: Metrics,
     live: Mutex<HashMap<String, Arc<Live>>>,
     events: broadcast::Sender<Event>,
     routing: RwLock<Arc<Routing>>,
@@ -278,10 +304,10 @@ pub fn java_of(tag: &str) -> Option<u32> {
 }
 
 /// The first port that nobody uses.
-pub fn free_port(used: &[Record], routing: &Routing) -> Option<u16> {
+pub fn free_port(used: &[Record], routing: &Routing, more: &[i32]) -> Option<u16> {
     let taken = used_ports(used, routing);
     (GAME_PORT..=65535)
-        .filter(|port| !taken.contains(&i32::from(*port)))
+        .filter(|port| !taken.contains(&i32::from(*port)) && !more.contains(&i32::from(*port)))
         .find(|port| std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, *port)).is_ok())
 }
 
@@ -331,7 +357,7 @@ fn newer<'a>(all: &'a [Version], current: &str) -> Option<&'a Version> {
     wanted.next().filter(|new| new.date.map(|at| at.seconds) > own.date.map(|at| at.seconds))
 }
 
-fn level(line: &str) -> &'static str {
+pub(crate) fn level(line: &str) -> &'static str {
     // `[12:00:00] [Server thread/WARN]: ...`
     let head = line.get(..120.min(line.len())).unwrap_or(line);
     let known = [("ERROR", "error"), ("FATAL", "fatal"), ("WARN", "warn"), ("DEBUG", "debug"), ("TRACE", "trace")];
@@ -346,7 +372,7 @@ fn moment(at: i64) -> Timestamp {
     Timestamp { seconds: at.div_euclid(1000), nanos: at.rem_euclid(1000) as i32 * 1_000_000 }
 }
 
-fn entry(at: i64, source: &str, level: &str, message: String) -> LogEntry {
+pub(crate) fn entry(at: i64, source: &str, level: &str, message: String) -> LogEntry {
     LogEntry {
         timestamp: Some(moment(at)),
         message,
@@ -369,6 +395,8 @@ impl Live {
             operation: Arc::default(),
             guests: AtomicI64::new(0),
             freezing: Default::default(),
+            count: Arc::default(),
+            rcon: Default::default(),
         }
     }
 
@@ -385,6 +413,11 @@ impl Live {
     /// Something that the panel says.
     pub(crate) fn say(&self, level: &str, message: impl Into<String>) {
         self.write(entry(chrono::Utc::now().timestamp_millis(), "panel", level, message.into()));
+    }
+
+    /// Remember where a player comes from through the proxy.
+    pub(crate) fn came_from(&self, player: &str, address: SocketAddr) {
+        self.seen.lock().behind.insert(player.to_owned(), address);
     }
 
     pub(crate) fn status(&self) -> Status {
@@ -423,7 +456,22 @@ impl Servers {
         let events = broadcast::Sender::new(4096);
         let routing = RwLock::new(Arc::new(accounts.db.with(Routing::load)?));
         let live = Mutex::default();
-        Ok(Arc::new(Self { accounts, engine, installer, packs, imports, folder, backups, live, events, routing }))
+        let (run, agent) = (data.join("run"), data.join("agent.jar"));
+        Ok(Arc::new(Self {
+            accounts,
+            engine,
+            installer,
+            packs,
+            imports,
+            folder,
+            backups,
+            run,
+            agent,
+            metrics: Metrics::default(),
+            live,
+            events,
+            routing,
+        }))
     }
 
     pub fn routing(&self) -> Arc<Routing> {
@@ -432,6 +480,17 @@ impl Servers {
 
     pub(crate) fn set_routing(&self, new: Routing) {
         *self.routing.write() = Arc::new(new);
+    }
+
+    /// The first port that no server, module or listener uses.
+    pub fn free_port(&self, all: &[Record]) -> Result<Option<u16>> {
+        Ok(free_port(all, &self.routing(), &self.accounts.db.with(modules::used_ports)?))
+    }
+
+    pub fn used_ports(&self, all: &[Record]) -> Result<Vec<i32>> {
+        let mut used = used_ports(all, &self.routing());
+        used.extend(self.accounts.db.with(modules::used_ports)?);
+        Ok(used)
     }
 
     pub fn home(&self, id: &str) -> PathBuf {
@@ -459,6 +518,7 @@ impl Servers {
             let others = list(tx)?;
             check(&mut record.config, &others)?;
             self.routing().check(&mut record.config, &others)?;
+            modules::leaves_free(tx, &record.config)?;
             record.config.updated_at = Some(time(now()));
             save(tx, &record)?;
             Ok((record, done))
@@ -476,6 +536,7 @@ impl Servers {
             let others = list(tx)?;
             check(&mut config, &others)?;
             self.routing().check(&mut config, &others)?;
+            modules::leaves_free(tx, &config)?;
             let mut settings = defaults(tx)?;
             settings.remove(settings::KEY);
             settings::update(&mut settings, updates)?;
@@ -626,6 +687,16 @@ impl Servers {
             server.cpu_cores = std::thread::available_parallelism().map_or(1, |cores| cores.get() as i32);
             server.cpu_percent = seen.usage.cpu_percent;
             server.memory_usage = seen.usage.memory as i64;
+            server.cpu_throttle_percent = seen.usage.throttled_percent;
+            if let Some(inside) = &seen.inside {
+                let mega = f64::from(1 << 20);
+                server.agent_connected = true;
+                server.tps = inside.tps.min(20.0);
+                server.mspt = inside.mspt;
+                server.heap_used_mb = inside.heap as f64 / mega;
+                server.heap_max_mb = inside.heap_most as f64 / mega;
+                server.class_count = inside.classes;
+            }
             server.restart_needed = !seen.fingerprint.is_empty() && seen.fingerprint != fingerprint(record, &routing);
             if let Some(ping) = &seen.ping {
                 server.slp_available = true;
@@ -652,6 +723,141 @@ impl Servers {
 
     pub fn clear_console(&self, id: &str) {
         self.live(id).console.lock().clear();
+    }
+
+    /// Ask something to the game, outside of its console.
+    pub async fn ask(&self, id: &str, questions: &[&str]) -> anyhow::Result<Vec<String>> {
+        use anyhow::Context;
+        let live = self.live(id);
+        anyhow::ensure!(matches!(live.status(), Status::Running | Status::Unhealthy), "the server is not running");
+        let mut rcon = live.rcon.lock().await;
+        let old = rcon.is_some();
+        for again in [true, false] {
+            if rcon.is_none() {
+                let properties = self.files(id)?.read("server.properties", 1 << 20)?;
+                let password = settings::in_file(&String::from_utf8_lossy(&properties), "rcon.password");
+                let port = self.engine.port(&container(id), rcon::PORT).await?.context("there is no remote console")?;
+                *rcon = Some(Rcon::connect(port, &password.unwrap_or_default()).await?);
+            }
+            let own = rcon.as_mut().context("there is no remote console")?;
+            let mut answers = Vec::new();
+            let done = async {
+                for question in questions {
+                    answers.push(own.ask(question).await?);
+                }
+                anyhow::Ok(())
+            };
+            match done.await {
+                Ok(()) => return Ok(answers),
+                Err(error) => {
+                    *rcon = None;
+                    // The connection of a server that was restarted is useless.
+                    if !(old && again && answers.is_empty()) {
+                        return Err(error);
+                    }
+                }
+            }
+        }
+        anyhow::bail!("the game does not answer")
+    }
+
+    /// What can come next in a command.
+    pub async fn complete(&self, id: &str, command: &str) -> Vec<CommandToken> {
+        let Ok(record) = self.find(id) else { return Vec::new() };
+        if command.len() > 256 || command.chars().any(char::is_control) {
+            return Vec::new();
+        }
+        let question = format!("{}{}", players::prefix(record.config.mod_loader()), completion::question(command).0);
+        let help = self.ask(id, &[&question]).await.unwrap_or_default().pop().unwrap_or_default();
+        let inside: Vec<String> = self.inside(id).into_keys().collect();
+        completion::tokens(&help, command, &inside)
+    }
+
+    /// Who is inside and since when in milliseconds, and where they join from.
+    pub fn inside(&self, id: &str) -> BTreeMap<String, (i64, Option<SocketAddr>)> {
+        let live = self.live(id);
+        let seen = live.seen.lock();
+        let from = |name: &str| seen.behind.get(name).or_else(|| seen.addresses.get(name)).copied();
+        seen.players.iter().map(|(name, since)| (name.clone(), (*since, from(name)))).collect()
+    }
+
+    /// Advice about a server.
+    pub fn findings(&self, id: &str) -> Result<Vec<PerformanceFinding>> {
+        let record = self.find(id)?;
+        let mut crashes = self.actions(id, 500)?;
+        let kinds = [ServerActionKind::ServerCrash, ServerActionKind::ServerOom];
+        let since = now() - 24 * 3600;
+        crashes
+            .retain(|one| kinds.contains(&one.kind()) && one.timestamp.as_ref().is_some_and(|at| at.seconds > since));
+        let report = self.files(id).ok().and_then(|files| {
+            let all = files.entries("crash-reports").ok()?;
+            let last = all.into_iter().filter(|one| one.file && one.modified > since).max_by_key(|one| one.modified)?;
+            let raw = files.read(&format!("crash-reports/{}", last.name), 4 << 20).ok()?;
+            Some(String::from_utf8_lossy(&raw).into_owned())
+        });
+        let backup = self.accounts.db.with(|tx| {
+            tx.query_row("SELECT max(created_at) FROM backups WHERE server_id = ?1", [id], |row| row.get(0))
+        })?;
+        let mut found = health::look(&health::View {
+            server: &self.show(&record),
+            settings: &record.settings,
+            samples: &self.metrics.recent(id, 600),
+            crashes: &crashes,
+            report: report.as_deref(),
+            backup,
+            now: now(),
+        });
+        let hidden: HashMap<String, String> = self.accounts.db.with(|tx| {
+            tx.prepare("SELECT finding, epoch FROM dismissed WHERE server_id = ?1")?
+                .query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()
+        })?;
+        found.iter_mut().for_each(|one| one.dismissed = hidden.get(&one.id) == Some(&one.epoch));
+        Ok(found)
+    }
+
+    /// Read what the agent wrote.
+    fn read_agent(&self, id: &str) -> Option<Inside> {
+        let raw = Rooted::open(&self.run.join(id)).ok()?.read("live.json", 4096).ok()?;
+        let inside: Inside = serde_json::from_slice(&raw).ok()?;
+        let age = chrono::Utc::now().timestamp_millis() - inside.at;
+        (age.abs() < 3 * STEP * 1000).then_some(inside)
+    }
+
+    /// Take note of how a running server is.
+    fn sample(&self, id: &str, live: &Live) {
+        let count = &live.count;
+        let sample = {
+            let mut seen = live.seen.lock();
+            seen.inside = self.read_agent(id);
+            let inside = seen.inside.clone().unwrap_or_default();
+            let passed = [&count.to_server, &count.to_client, &count.logins].map(|own| own.load(Relaxed));
+            let before = std::mem::replace(&mut seen.passed, passed);
+            let mega = f64::from(1 << 20);
+            MetricsSample {
+                timestamp: Some(time(now())),
+                server_id: id.to_owned(),
+                tps: inside.tps.min(20.0),
+                mspt: inside.mspt,
+                players: seen.ping.as_ref().map_or(seen.players.len() as i32, |ping| ping.online),
+                cpu_percent: seen.usage.cpu_percent,
+                memory_mb: seen.usage.memory as f64 / mega,
+                disk_bytes: seen.disk.folder as i64,
+                heap_used_mb: inside.heap as f64 / mega,
+                proxy_active_conns: count.active.load(Relaxed),
+                proxy_bytes_in: passed[0] - before[0],
+                proxy_bytes_out: passed[1] - before[1],
+                proxy_logins: passed[2] - before[2],
+                gc_pause_count: inside.gc_count,
+                gc_pause_total_ms: inside.gc_total,
+                gc_pause_max_ms: inside.gc_most,
+                resolution: STEP as i32,
+                ..Default::default()
+            }
+        };
+        if let Err(error) = self.metrics.add(&self.accounts.db, sample) {
+            tracing::warn!("server {id}: {}", error.message);
+        }
     }
 
     /// Write a command in the console.
@@ -738,7 +944,11 @@ impl Servers {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(error) => return Err(error).context("server.properties"),
         };
-        let new = settings::server_properties(&old, &record.config, &record.settings);
+        let password = match text(&record.settings, "rconPassword") {
+            "" => crypto::new_secret(),
+            own => own.to_owned(),
+        };
+        let new = settings::server_properties(&old, &record.config, &record.settings, &password);
         folder.write("server.properties", new.as_bytes()).context("server.properties")?;
         let routing = self.routing();
         if matches!(record.config.mod_loader(), ModLoader::Paper | ModLoader::Folia | ModLoader::Purpur) {
@@ -749,6 +959,15 @@ impl Servers {
         }
         folder.write("eula.txt", b"eula=true\n").context("eula.txt")?;
 
+        let run = self.run.join(id);
+        let _ = std::fs::remove_dir_all(&run);
+        std::fs::create_dir_all(&run)?;
+        if std::fs::read(&self.agent).ok().as_deref() != Some(AGENT) {
+            // In one step: other servers may be reading it.
+            let half = self.agent.with_extension("new");
+            std::fs::write(&half, AGENT)?;
+            std::fs::rename(&half, &self.agent)?;
+        }
         let spec = self.spec(&record, &installed, &routing);
         let started = Some(time(now()));
         self.accounts.db.with(|tx| {
@@ -764,6 +983,7 @@ impl Servers {
         {
             let mut seen = live.seen.lock();
             seen.ping = None;
+            seen.inside = None;
             seen.fingerprint = spec.fingerprint;
         }
         if live.turn(&[Status::Provisioning], Status::Starting) {
@@ -857,6 +1077,12 @@ impl Servers {
     fn spec(&self, record: &Record, installed: &Installed, routing: &Routing) -> Spec {
         let (config, settings) = (&record.config, &record.settings);
         let mut command = vec!["java".to_owned()];
+        let mut mounts = Vec::new();
+        if flag(settings, "enableAgent") {
+            command.push(format!("-javaagent:{AGENT_THERE}={RUN_THERE}"));
+            mounts.push(Mount { source: self.agent.clone(), target: AGENT_THERE.into(), read_only: true });
+            mounts.push(Mount { source: self.run.join(&config.id), target: RUN_THERE.into(), read_only: false });
+        }
         command.extend(settings::java_arguments(config, settings, installed.java));
         let custom = text(settings, "customJarExec");
         match &installed.launch {
@@ -872,11 +1098,17 @@ impl Servers {
         environment.extend(overrides.environment.iter().map(|(name, value)| format!("{name}={value}")));
         let mut ports =
             vec![Port { host: config.port as u16, container: GAME_PORT, udp: false, local: routing.serves(config) }];
+        ports.push(Port { host: 0, container: rcon::PORT, udp: false, local: true });
         ports.extend(config.additional_ports.iter().map(|port| Port {
             host: port.host_port as u16,
             container: port.container_port as u16,
             udp: port.protocol == ModuleProtocol::Udp as i32,
             local: routing.config.enabled && is_page(port),
+        }));
+        mounts.extend(overrides.volumes.into_iter().map(|volume| Mount {
+            source: volume.source.into(),
+            target: volume.target,
+            read_only: volume.read_only,
         }));
         Spec {
             name: container(&config.id),
@@ -884,18 +1116,12 @@ impl Servers {
             command,
             environment,
             home: self.home(&config.id),
-            mounts: overrides
-                .volumes
-                .into_iter()
-                .map(|volume| Mount {
-                    source: volume.source.into(),
-                    target: volume.target,
-                    read_only: volume.read_only,
-                })
-                .collect(),
+            mounts,
             ports,
             memory_mb: config.memory as u32,
             cpus: overrides.cpu_limit,
+            sees: Vec::new(),
+            foreign: false,
             fingerprint: fingerprint(record, routing),
         }
     }
@@ -906,6 +1132,7 @@ impl Servers {
         {
             let mut seen = live.seen.lock();
             seen.players.clear();
+            seen.addresses.clear();
             seen.empty = Some((Instant::now(), false));
         }
         let watching = tokio::spawn(self.clone().watch(id.clone(), live.clone()));
@@ -929,7 +1156,14 @@ impl Servers {
             tokio::time::sleep(Duration::from_secs(1)).await;
         };
         watching.abort();
-        live.seen.lock().ping = None;
+        *live.rcon.lock().await = None;
+        {
+            let mut seen = live.seen.lock();
+            seen.ping = None;
+            seen.inside = None;
+            seen.players.clear();
+            seen.behind.clear();
+        }
         self.tell(&id, Kind::ServerStop, BTreeMap::new());
         if live.status() == Status::Stopping || (state.exit_code == 0 && !state.out_of_memory) {
             live.say("info", "the server stopped");
@@ -965,7 +1199,14 @@ impl Servers {
         if message.contains("Done (") && message.contains("For help") {
             self.healthy(id, live, &[Status::Starting], new);
         }
-        let event = events::read(&message, |name| live.seen.lock().players.contains(name));
+        // The panel itself, each time that it asks something.
+        if message.contains("Thread RCON Client /") {
+            return;
+        }
+        if let Some((name, address)) = players::login(&message) {
+            live.seen.lock().addresses.insert(name, address);
+        }
+        let event = events::read(&message, |name| live.seen.lock().players.contains_key(name));
         let level = level(&message);
         live.write(entry(at, "server", level, message));
         let Some((kind, mut data)) = event else { return };
@@ -975,10 +1216,12 @@ impl Servers {
             match kind {
                 Kind::PlayerJoin => {
                     seen.empty = None;
-                    seen.players.insert(player);
+                    seen.players.insert(player, at);
                 }
                 Kind::PlayerLeave => {
                     seen.players.remove(&player);
+                    seen.addresses.remove(&player);
+                    seen.behind.remove(&player);
                     if seen.players.is_empty() {
                         seen.empty = Some((Instant::now(), true));
                     }
@@ -1009,6 +1252,7 @@ impl Servers {
             if live.status() == Status::Paused {
                 // It does not answer, nor uses anything.
                 live.seen.lock().usage.cpu_percent = 0.0;
+                self.sample(&id, &live);
                 self.tire(&id, &record, &live).await;
                 tokio::time::sleep(LOOK).await;
                 continue;
@@ -1037,6 +1281,7 @@ impl Servers {
             if old {
                 self.measure(&record, &live).await;
             }
+            self.sample(&id, &live);
             {
                 let mut seen = live.seen.lock();
                 // What the game answers counts more than the console.
@@ -1173,7 +1418,7 @@ impl Servers {
             return Err(not_now("stop the server before deleting it"));
         }
         self.tell(id, Kind::ServerDelete, BTreeMap::new());
-        let folders = [self.home(id), self.backups_of(id)];
+        let folders = [self.home(id), self.backups_of(id), self.run.join(id)];
         let done = async {
             self.engine.remove(&container(id)).await?;
             tokio::task::spawn_blocking(move || {
@@ -1191,9 +1436,11 @@ impl Servers {
         }
         self.accounts.db.with(|tx| {
             tx.execute("DELETE FROM permissions WHERE object_id = ?1", [id])?;
+            tx.execute("DELETE FROM settings WHERE key = ?1", [format!("gate.{id}")])?;
             tx.execute("DELETE FROM servers WHERE id = ?1", [id])
         })?;
         self.live.lock().remove(id);
+        self.metrics.forget(id);
         Ok(())
     }
 
@@ -1304,7 +1551,7 @@ mod tests {
         assert!(check(&mut server("b", 24454), &others).is_ok(), "one is TCP and the other UDP");
         assert!(check(&mut Server { additional_ports: vec![one], ..server("b", 25566) }, &others).is_err());
         assert!(check(&mut server("b", 80), &others).is_err());
-        assert_ne!(free_port(&others, &Routing::default()), Some(25565));
+        assert_ne!(free_port(&others, &Routing::default(), &[]), Some(25565));
     }
 
     #[test]

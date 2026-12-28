@@ -172,7 +172,7 @@ impl Accounts {
         let table = match scope {
             ObjectScope::Task => "tasks",
             ObjectScope::TaskExecution => "executions",
-            // They arrive in phase 10 of docs/plans/rust-rewrite.md.
+            ObjectScope::Module => "modules",
             _ => return Err(Error::new(Code::NotFound, "not found")),
         };
         let found: Option<String> = self.db.with(|tx| {
@@ -194,7 +194,8 @@ impl Accounts {
             (id, ObjectScope::Unspecified) => id,
             (id, scope) => {
                 owner = self.owner(id, scope)?;
-                &owner
+                // A module of the whole panel.
+                if owner.is_empty() { ALL } else { &owner }
             }
         };
         if caller.access.allows(resource, action, object) || (collection && caller.access.allows_some(resource, action))

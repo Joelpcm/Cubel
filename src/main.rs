@@ -6,7 +6,9 @@ use cubel::{
     config::Config,
     db::Db,
     engine::{self, Engine, Podman},
+    faces::Faces,
     install::Installer,
+    modules::Modules,
     packs::Packs,
     servers::Servers,
     tasks::Tasks,
@@ -47,11 +49,14 @@ async fn main() -> Result<()> {
     let servers = Servers::new(accounts.clone(), engine, installer, packs, &config.data_dir)?;
     let transfers = Transfers::new(accounts.clone(), config.data_dir.join("transfers"))?;
     let tasks = Tasks::new(accounts.clone(), servers.clone())?;
-    let (router, proxy) = api::router(&accounts, &servers, &tasks, &transfers, config.listen.port());
+    let modules = Modules::new(&servers, &config.data_dir)?;
+    let (router, proxy) =
+        api::router(&accounts, &servers, &tasks, &transfers, &modules, Faces::new()?, config.listen.port());
     // Before the servers, to hear what happens to them.
     tasks.begin();
     servers.resume().await?;
     proxy.begin().await;
+    modules.begin().await?;
     tokio::spawn({
         let servers = servers.clone();
         async move {
@@ -75,6 +80,7 @@ async fn main() -> Result<()> {
     axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(stop)
         .await?;
+    modules.close().await?;
     servers.close().await?;
     Ok(())
 }

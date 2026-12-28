@@ -34,8 +34,13 @@ async fn a_server_is_installed_started_commanded_and_stopped() {
     assert_eq!(std::fs::read_to_string(home.join("server.jar")).unwrap(), "game");
     assert_eq!(std::fs::read_to_string(home.join("eula.txt")).unwrap(), "eula=true\n");
     assert!(std::fs::read_to_string(home.join("server.properties")).unwrap().contains("max-players=5\n"));
+    // What the agent of the game would say.
+    let run = panel.folder.path().join("run").join(&id);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+    std::fs::write(run.join("live.json"), json!({ "at": now, "tps": 19.5, "heap": 1 << 30 }).to_string()).unwrap();
     let spec = panel.engine.spec(&name);
-    assert!(spec.command.starts_with(&["java".into(), "-Xms1024M".into(), "-Xmx1536M".into()]));
+    assert_eq!(spec.command[..2], ["java", "-javaagent:/cubel/agent.jar=/cubel/run"]);
+    assert_eq!(spec.command[2..4], ["-Xms1024M", "-Xmx1536M"]);
     assert!(spec.command.ends_with(&["-jar".into(), "server.jar".into(), "nogui".into()]));
     assert_eq!((spec.memory_mb, spec.home), (2048, home.clone()));
 
@@ -46,6 +51,25 @@ async fn a_server_is_installed_started_commanded_and_stopped() {
     assert_eq!(done["success"], true);
     let done = panel.ok(&admin, "ServerService/SendCommand", command("say hi\nstop")).await;
     assert_ne!(done["success"], true, "one command is not two");
+
+    let mut found = json!({});
+    for _ in 0..100 {
+        found = panel.ok(&admin, "ServerService/GetServerMetricsHistory", body.clone()).await;
+        if found["samples"][0]["tps"].is_number() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!((&found["samples"][0]["tps"], &found["samples"][0]["heapUsedMb"]), (&json!(19.5), &json!(1024.0)));
+    let report = async || panel.ok(&admin, "ServerService/GetServerPerformanceReport", body.clone()).await;
+    assert_eq!(report().await["findings"][0]["id"], "ok");
+    let hide = json!({ "id": id, "findingId": "ok" });
+    panel.ok(&admin, "ServerService/DismissPerformanceFinding", hide).await;
+    assert_eq!(report().await["findings"][0]["dismissed"], true);
+    let icon = json!({ "id": id, "image": "bm90IGFuIGltYWdl" });
+    assert_eq!(panel.no(&admin, "ServerService/UploadServerIcon", icon).await, "invalid_argument");
+    let players = panel.ok(&admin, "PlayerService/ListPlayers", json!({ "serverId": id })).await;
+    assert_eq!(players, json!({ "running": true }));
 
     // Changing something says that it needs a restart, and does not throw anybody out.
     let updates = json!({ "serverId": id, "updates": { "viewDistance": "6" } });

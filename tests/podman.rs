@@ -44,6 +44,16 @@ async fn panel(folder: &std::path::Path) -> (Arc<Accounts>, Arc<Servers>, Arc<Ta
     (accounts, servers, tasks)
 }
 
+/// Somebody who enters an old version, and stays while this exists.
+async fn enter(port: u16) -> tokio::task::JoinHandle<()> {
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream.write_all(&wire::Hello { protocol: 754, host: "a".into(), port, next: 2 }.write()).await.unwrap();
+    stream.write_all(&wire::text_packet(0, "joel")).await.unwrap();
+    tokio::spawn(async move {
+        let _ = tokio::io::copy(&mut stream, &mut tokio::io::sink()).await;
+    })
+}
+
 /// Somebody at 203.0.113.7 who joins as far as the server accepts them.
 async fn join(port: u16) -> anyhow::Result<i32> {
     let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
@@ -130,7 +140,7 @@ async fn a_real_server_sleeps_and_wakes() {
         let first = join(25990).await;
         println!("it was started and let in, {:?}: {first:?}", began.elapsed());
         anyhow::ensure!(first? == 3, "3 begins to compress");
-        tokio::time::sleep(Duration::from_secs(8)).await;
+        tokio::time::sleep(Duration::from_secs(12)).await;
         println!("ping {}", servers.show(&servers.find(&id)?).slp_available);
         anyhow::ensure!(said("203.0.113.7") > 0, "it does not know who joins");
         anyhow::ensure!(reached(Status::Paused).await, "it was not frozen");
@@ -159,7 +169,7 @@ async fn a_real_server_sleeps_and_wakes() {
     done.unwrap();
 }
 
-const ALL: &str = "vanilla:1.21.11,vanilla:1.8.9,paper:1.21.11,folia:1.21.11,purpur:1.21.11,fabric:1.21.11,\
+const ALL: &str = "vanilla:1.21.11,vanilla:1.16.5,vanilla:1.8.9,paper:1.21.11,folia:1.21.11,purpur:1.21.11,fabric:1.21.11,\
                    quilt:1.21.1,neoforge:1.21.1,neoforge:1.20.1,forge:1.21.1,forge:1.20.1,forge:1.12.2";
 
 #[tokio::test(flavor = "multi_thread")]
@@ -167,6 +177,13 @@ const ALL: &str = "vanilla:1.21.11,vanilla:1.8.9,paper:1.21.11,folia:1.21.11,pur
 async fn real_servers_start_obey_and_stop() {
     let folder = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
     let (accounts, servers, tasks) = panel(folder.path()).await;
+    let transfers = cubel::transfers::Transfers::new(accounts.clone(), folder.path().join("transfers")).unwrap();
+    let faces = cubel::faces::Faces::new().unwrap();
+    let modules = cubel::modules::Modules::new(&servers, folder.path()).unwrap();
+    let (web, _proxy) = cubel::api::router(&accounts, &servers, &tasks, &transfers, &modules, faces, 8080);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, web).await });
     let chosen = std::env::var("CUBEL_TEST").unwrap_or(ALL.into());
     let mut failed = Vec::new();
     for one in chosen.split(',') {
@@ -186,6 +203,7 @@ async fn real_servers_start_obey_and_stop() {
             ("eula".into(), "true".into()),
             ("levelType".into(), "flat".into()),
             ("viewDistance".into(), "3".into()),
+            ("onlineMode".into(), "false".into()),
         ]);
         let id = servers.create(config, chosen).unwrap().config.id;
         servers.start(&id).unwrap();
@@ -202,17 +220,48 @@ async fn real_servers_start_obey_and_stop() {
         let started = reached(Status::Running).await;
         let mut done = started;
         if started {
-            tokio::time::sleep(Duration::from_secs(8)).await;
+            tokio::time::sleep(Duration::from_secs(12)).await;
             let shown = servers.show(&servers.find(&id).unwrap());
             println!(
-                "{one}: {:?}, Java {}, {} MB, {:.0} %, ping {} {}",
+                "{one}: {:?}, Java {}, {} MB, {:.0} %, ping {} {}, {} TPS of {} ms, heap {:.0} MB",
                 began.elapsed(),
                 shown.java_version,
                 shown.memory_usage >> 20,
                 shown.cpu_percent,
                 shown.slp_available,
-                shown.server_version
+                shown.server_version,
+                shown.tps,
+                shown.mspt,
+                shown.heap_used_mb
             );
+            let next: Vec<_> = servers.complete(&id, "time s").await.into_iter().map(|one| one.text).collect();
+            println!("time s: {next:?}");
+            if one == "vanilla:1.16.5" {
+                let player = enter(25999).await;
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                let post = async |method: &str, token: &str, body: serde_json::Value| {
+                    let request = reqwest::Client::new().post(format!("{url}/cubel.v1.{method}"));
+                    let answer = request.bearer_auth(token).json(&body).send().await.unwrap();
+                    answer.json::<serde_json::Value>().await.unwrap()
+                };
+                let code = accounts.new_setup_code().unwrap().unwrap();
+                let own = serde_json::json!({ "username": "joel", "password": "correct horse", "inviteCode": code });
+                post("AuthService/Register", "", own.clone()).await;
+                let token = post("AuthService/Login", "", own).await["token"].as_str().unwrap().to_owned();
+                let ask = serde_json::json!({ "serverId": id });
+                let list = post("PlayerService/ListPlayers", &token, ask.clone()).await;
+                println!("{list:#}");
+                assert!(list["players"][0]["stats"]["maxHealth"] == 20.0 && list["players"][0]["online"] == true);
+                let kick = serde_json::json!({ "serverId": id, "name": "joel", "action": "PLAYER_ACTION_KICK" });
+                println!("{}", post("PlayerService/RunPlayerAction", &token, kick).await);
+                tokio::time::timeout(Duration::from_secs(5), player).await.unwrap().unwrap();
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let list = post("PlayerService/ListPlayers", &token, ask).await;
+                assert!(
+                    list["players"][0]["online"] != true && list["players"][0]["stats"]["health"] == 20.0,
+                    "{list}"
+                );
+            }
             servers.command(&id, "list").await.unwrap();
             tokio::time::sleep(Duration::from_secs(2)).await;
             let order = Order { scope: BackupScope::World, ..Default::default() };
@@ -236,13 +285,18 @@ async fn real_servers_start_obey_and_stop() {
             let ended = accounts.db.with(|tx| cubel::tasks::execution(tx, &run.id)).unwrap();
             println!("script: {:?} {}{}", ended.status(), ended.output, ended.error);
             servers.stop(&id).unwrap();
-            done = reached(Status::Stopped).await && shown.slp_available;
+            // The older ones do not list what comes after a word
+            let old = ["vanilla:1.8.9", "forge:1.12.2"].contains(&one);
+            done = reached(Status::Stopped).await
+                && shown.slp_available
+                && shown.agent_connected
+                && (old || !next.is_empty());
         }
         let (lines, _) = servers.console(&id, 0);
         let text: Vec<_> = lines.iter().map(|line| line.message.as_str()).collect();
         done = done
             && text.iter().any(|line| line.contains("players online"))
-            && text.iter().any(|line| line.contains("Saved the "))
+            && (name == "folia" || text.iter().any(|line| line.contains("Saved the ")))
             && !text.iter().any(|line| line.contains("it did not stop when asked"));
         if !done {
             println!("{one} FAILED:\n{}", text[text.len().saturating_sub(40)..].join("\n"));
@@ -255,4 +309,87 @@ async fn real_servers_start_obey_and_stop() {
         servers.delete(&id).await.unwrap();
     }
     assert!(failed.is_empty(), "{failed:?}");
+}
+
+/// The programs that others publish may change: this says whether they still
+/// work as the recipes think.
+#[tokio::test]
+#[ignore = "it needs Podman, Internet and some minutes"]
+async fn the_modules_of_cubel_run() {
+    let folder = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
+    let (accounts, servers, tasks) = panel(folder.path()).await;
+    let transfers = cubel::transfers::Transfers::new(accounts.clone(), folder.path().join("transfers")).unwrap();
+    let modules = cubel::modules::Modules::new(&servers, folder.path()).unwrap();
+    let faces = cubel::faces::Faces::new().unwrap();
+    let (_web, proxy) = cubel::api::router(&accounts, &servers, &tasks, &transfers, &modules, faces, 8080);
+    modules.begin().await.unwrap();
+    let mut config =
+        Server { name: "Casa".into(), port: 25999, memory: 3072, mc_version: "1.21.11".into(), ..Default::default() };
+    config.set_mod_loader(cubel::proto::ModLoader::Paper);
+    let chosen = [("eula", "true"), ("viewDistance", "3")].map(|(a, b)| (a.to_owned(), b.to_owned()));
+    let server = servers.create(config, chosen.into()).unwrap().config.id;
+    let new = |template: &str, env: &[(&str, &str)]| {
+        let from = accounts.db.with(|tx| cubel::modules::template(tx, template)).unwrap();
+        let module = cubel::proto::Module {
+            name: from.name,
+            server_id: server.clone(),
+            template_id: from.id,
+            ports: from.ports,
+            env_overrides: env.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect(),
+            ..Default::default()
+        };
+        modules.keep(module).unwrap().id
+    };
+    let says = async |id: &str, what: &str| {
+        for _ in 0..240 {
+            if modules.console(id, 0).iter().any(|line| line.message.contains(what)) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        let lines: Vec<_> = modules.console(id, 60).into_iter().map(|line| line.message).collect();
+        println!("it never said {what}:\n{}", lines.join("\n"));
+        false
+    };
+    // Before the server has ever started: it installs what it needs.
+    let geyser = new("builtin-geyser", &[]);
+    modules.start(&geyser).unwrap();
+    let mut good = says(&geyser, "Done (").await;
+    servers.start(&server).unwrap();
+    servers.reach(&server, &[Status::Running, Status::Error]).await;
+    let (lines, _) = servers.console(&server, 0);
+    let has = |what: &str| lines.iter().any(|line| line.message.to_lowercase().contains(what));
+    println!("floodgate {}, via {}", has("enabling floodgate"), has("enabling viaversion"));
+    good &= has("enabling floodgate") && has("enabling viaversion") && !has("floodgate has been disabled");
+    let key = |path: std::path::PathBuf| std::fs::read(path).unwrap();
+    let shared = key(servers.home(&server).join("plugins/floodgate/key.pem"));
+    good &= shared == key(folder.path().join("modules").join(&geyser).join("key.pem"));
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    let pings = proxy.count(&server).pings.load(std::sync::atomic::Ordering::Relaxed);
+    println!(
+        "Geyser asked the server {pings} times; {:?}",
+        modules.show(&modules.find(&geyser).unwrap()).unwrap().problem
+    );
+    good &= pings > 0;
+
+    let map = new("builtin-bluemap", &[]);
+    modules.start(&map).unwrap();
+    good &= says(&map, "WebServer started").await || says(&map, "WebServer bound").await;
+    good &= says(&map, "Start updating 3 maps").await;
+    let port = modules.find(&map).unwrap().ports[0].host_port;
+    let page = reqwest::get(format!("http://127.0.0.1:{port}/settings.json")).await.unwrap().text().await.unwrap();
+    println!("{}", page.chars().take(300).collect::<String>());
+    good &= page.contains("the_nether");
+
+    let tunnel = new("builtin-playit", &[("SECRET_KEY", "aabbcc")]);
+    modules.start(&tunnel).unwrap();
+    good &= says(&tunnel, "secret is no longer valid").await;
+    for id in [&geyser, &map, &tunnel] {
+        println!("{:?}", modules.show(&modules.find(id).unwrap()).unwrap().status());
+        modules.delete(id).await.unwrap();
+    }
+    servers.stop(&server).unwrap();
+    servers.reach(&server, &[Status::Stopped, Status::Error]).await;
+    servers.delete(&server).await.unwrap();
+    assert!(good);
 }

@@ -5,6 +5,8 @@ mod files;
 mod minecraft;
 mod modpacks;
 mod mods;
+mod modules;
+mod players;
 mod proxy;
 mod roles;
 mod servers;
@@ -12,7 +14,12 @@ mod tasks;
 mod users;
 mod ws;
 
-use crate::{accounts::Accounts, connect, oidc, proxy::Proxy, servers::Servers, tasks::Tasks, transfers::Transfers};
+pub(crate) use mods::folder_of;
+
+use crate::{
+    accounts::Accounts, connect, faces::Faces, modules::Modules, oidc, proxy::Proxy, servers::Servers, tasks::Tasks,
+    transfers::Transfers,
+};
 use axum::Router;
 use std::sync::Arc;
 
@@ -21,6 +28,8 @@ pub fn router(
     servers: &Arc<Servers>,
     tasks: &Arc<Tasks>,
     transfers: &Arc<Transfers>,
+    modules: &Arc<Modules>,
+    faces: Arc<Faces>,
     port: u16,
 ) -> (Router, Arc<Proxy>) {
     // The proxy also serves everything here, itself included.
@@ -35,7 +44,9 @@ pub fn router(
         tasks::router(accounts, servers, tasks, transfers),
         files::router(accounts, servers, transfers),
         mods::router(accounts, servers, transfers),
+        modules::router(accounts, servers, modules),
         proxy::router(accounts, servers, &late),
+        players::router(accounts, servers, faces),
     ]);
     let api = api.merge(ws::router(accounts, servers));
     let web = match &accounts.oidc {
@@ -43,6 +54,8 @@ pub fn router(
         None => api,
     };
     let proxy = Proxy::new(servers.clone(), port, web.clone());
+    modules.meet(&proxy);
+    proxy.meet(modules);
     let _ = late.set(Arc::downgrade(&proxy));
     (web, proxy)
 }

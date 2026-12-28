@@ -94,6 +94,12 @@ impl Rooted {
         Ok(found)
     }
 
+    /// The second when a file last changed.
+    pub fn modified(&self, path: &str) -> io::Result<i64> {
+        let at = self.dir.symlink_metadata(relative(path)?)?.modified()?.into_std();
+        Ok(at.duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_secs() as i64))
+    }
+
     pub fn is_folder(&self, path: &str) -> bool {
         relative(path).is_ok_and(|path| {
             path.as_os_str().is_empty() || self.dir.symlink_metadata(path).is_ok_and(|meta| meta.is_dir())

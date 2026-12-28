@@ -4,6 +4,7 @@
 use crate::{
     connect::{Code, Error, Result},
     db::now,
+    modules::Modules,
     proto::{NetworkPort, ProxyListener, Server, ServerActionKind, ServerStatus as Status},
     routing::{self, Routing, is_page, page_names, tidy},
     servers::{self, DOWN, Record, Servers},
@@ -22,7 +23,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     sync::{
-        Arc,
+        Arc, OnceLock, Weak,
         atomic::{
             AtomicI32, AtomicI64,
             Ordering::{Relaxed, SeqCst},
@@ -89,6 +90,14 @@ struct Open {
     task: JoinHandle<()>,
 }
 
+/// Where the connections to a port go.
+#[derive(Clone)]
+enum To {
+    /// To the server whose address the player wrote.
+    Listener(String),
+    Server(String),
+}
+
 /// A connection for the web of the panel.
 type Visit = (Client, SocketAddr);
 
@@ -99,7 +108,8 @@ pub struct Proxy {
     visits: mpsc::Sender<Visit>,
     open: Mutex<HashMap<String, Open>>,
     failed: Mutex<HashMap<String, String>>,
-    counts: Mutex<HashMap<String, Arc<Count>>>,
+    gates: tokio::sync::Mutex<HashMap<String, u16>>,
+    modules: OnceLock<Weak<Modules>>,
     from: Arc<Mutex<HashMap<IpAddr, usize>>>,
     changing: tokio::sync::Mutex<()>,
     public: tokio::sync::Mutex<Option<(Instant, String)>>,
@@ -147,11 +157,17 @@ impl Proxy {
             visits,
             open: Mutex::default(),
             failed: Mutex::default(),
-            counts: Mutex::default(),
+            gates: Default::default(),
+            modules: OnceLock::new(),
             from: Arc::default(),
             changing: Default::default(),
             public: Default::default(),
         })
+    }
+
+    /// To serve also the web pages of the modules.
+    pub fn meet(&self, modules: &Arc<Modules>) {
+        let _ = self.modules.set(Arc::downgrade(modules));
     }
 
     /// Open the ports, and keep trying those that could not be.
@@ -191,8 +207,31 @@ impl Proxy {
 
     fn listen(self: &Arc<Self>, listener: &ProxyListener, socket: TcpListener) {
         tracing::info!("the proxy listens on the port {}", listener.port);
-        let task = tokio::spawn(self.clone().accept(listener.id.clone(), socket));
+        let task = tokio::spawn(self.clone().accept(To::Listener(listener.id.clone()), socket));
         self.open.lock().insert(listener.id.clone(), Open { port: listener.port, task });
+    }
+
+    /// A port that only this machine can reach and always leads to one server,
+    /// waking it, whatever address the player wrote. For its modules.
+    pub async fn gate(self: &Arc<Self>, server: &str) -> Result<u16> {
+        let mut gates = self.gates.lock().await;
+        if let Some(port) = gates.get(server) {
+            return Ok(*port);
+        }
+        // The same as before: a module may have gone on without the panel.
+        let key = format!("gate.{server}");
+        let db = &self.servers.accounts.db;
+        let before = db.with(|tx| crate::db::setting(tx, &key))?.and_then(|port| port.parse().ok()).unwrap_or(0);
+        let socket = match TcpListener::bind((Ipv4Addr::LOCALHOST, before)).await {
+            Err(_) if before != 0 => TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await,
+            opened => opened,
+        };
+        let socket = socket.map_err(Error::internal)?;
+        let port = socket.local_addr().map_err(Error::internal)?.port();
+        db.with(|tx| crate::db::set_setting(tx, &key, &port.to_string()))?;
+        gates.insert(server.to_owned(), port);
+        tokio::spawn(self.clone().accept(To::Server(server.to_owned()), socket));
+        Ok(port)
     }
 
     pub fn is_open(&self, listener: &str) -> bool {
@@ -204,13 +243,13 @@ impl Proxy {
     }
 
     pub fn count(&self, server: &str) -> Arc<Count> {
-        self.counts.lock().entry(server.to_owned()).or_default().clone()
+        self.servers.live(server).count.clone()
     }
 
     pub fn waiting(&self) -> HashMap<String, i32> {
-        let counts = self.counts.lock();
-        let waiting = counts.iter().map(|(id, count)| (id.clone(), count.waiting.load(Relaxed) as i32));
-        waiting.filter(|(_, count)| *count > 0).collect()
+        let all = self.servers.list().unwrap_or_default().into_iter().map(|record| record.config.id);
+        let waiting = all.map(|id| (self.count(&id).waiting.load(Relaxed) as i32, id));
+        waiting.filter(|(count, _)| *count > 0).map(|(count, id)| (id, count)).collect()
     }
 
     /// The same if it was already asked for.
@@ -289,7 +328,7 @@ impl Proxy {
                     format!("stop the server {} first: it uses the port {}", all[at].config.name, listener.port);
                 return Err(Error::new(Code::FailedPrecondition, message));
             }
-            let port = servers::free_port(&all, new)
+            let port = servers::free_port(&all, new, &crate::modules::used_ports(tx)?)
                 .ok_or_else(|| Error::new(Code::ResourceExhausted, "there are no free ports"))?;
             let place = |server: &Server| new.listener(&server.proxy_listener_id).map(|own| own.id.as_str());
             let lonely = !all
@@ -311,7 +350,7 @@ impl Proxy {
         Ok(())
     }
 
-    async fn accept(self: Arc<Self>, listener: String, socket: TcpListener) {
+    async fn accept(self: Arc<Self>, to: To, socket: TcpListener) {
         let places = Arc::new(Semaphore::new(MOST_CONNECTIONS));
         loop {
             let Ok(place) = places.clone().acquire_owned().await else { return };
@@ -326,9 +365,13 @@ impl Proxy {
             };
             let address = SocketAddr::new(address.ip().to_canonical(), address.port());
             let Some(one) = self.one_more(address.ip()) else { continue };
-            let (proxy, listener) = (self.clone(), listener.clone());
+            let (proxy, to) = (self.clone(), to.clone());
             tokio::spawn(async move {
-                if let Err(error) = proxy.serve(&listener, stream, address).await {
+                let served = match &to {
+                    To::Listener(listener) => proxy.serve(listener, stream, address).await,
+                    To::Server(server) => proxy.let_in(server, stream, address).await,
+                };
+                if let Err(error) = served {
                     tracing::debug!("proxy: {address}: {error:#}");
                 }
                 drop((place, one));
@@ -381,6 +424,15 @@ impl Proxy {
         }
     }
 
+    async fn let_in(&self, server: &str, stream: TcpStream, address: SocketAddr) -> anyhow::Result<()> {
+        stream.set_nodelay(true)?;
+        let mut client = Client::new(stream);
+        let kind = timeout(PATIENCE, client.kind()).await??;
+        ensure!(kind == Kind::Game, "that is not a game");
+        let hello = timeout(PATIENCE, client.hello()).await??;
+        self.visit(&self.servers.find(server)?, client, hello, address).await
+    }
+
     async fn game(
         &self,
         routing: &Routing,
@@ -388,7 +440,7 @@ impl Proxy {
         mut client: Client,
         address: SocketAddr,
     ) -> anyhow::Result<()> {
-        let mut hello = timeout(PATIENCE, client.hello()).await??;
+        let hello = timeout(PATIENCE, client.hello()).await??;
         let all = self.servers.list()?;
         let name = tidy(hello.name());
         let here = |record: &&Record| {
@@ -401,6 +453,17 @@ impl Proxy {
             ensure!(hello.next != 1, "nobody answers at {name:?}");
             return refuse(&mut client, "There is no server at this address").await;
         };
+        self.visit(record, client, hello, address).await
+    }
+
+    /// Bring somebody to a server.
+    async fn visit(
+        &self,
+        record: &Record,
+        mut client: Client,
+        mut hello: Hello,
+        address: SocketAddr,
+    ) -> anyhow::Result<()> {
         let count = self.count(&record.config.id);
         count.protocol.store(hello.protocol, Relaxed);
         if !flag(&record.settings, "proxyPreserveHostname") {
@@ -424,6 +487,8 @@ impl Proxy {
         if let Err(why) = self.until_ready(record, &mut client, hello.protocol, player, &count).await? {
             return refuse(&mut client, &why).await;
         }
+        // The game only sees the proxy, unless it is told.
+        live.came_from(player, address);
         let mut first = hello.write();
         wire::write_number(&mut first, login.len() as i32);
         first.extend(&login);
@@ -618,6 +683,10 @@ impl Proxy {
             ports.filter(|(_, port)| is_page(port))
         };
         let exact = pages().find(|(record, port)| page_names(&record.config, port).contains(&head.host));
+        let of_module = self.modules.get().and_then(Weak::upgrade).and_then(|modules| modules.page(&head.host));
+        if let (None, Some(port)) = (&exact, of_module) {
+            return page_at(client, &head, port, address, &Count::default()).await;
+        }
         let panel = routing.config.hostnames.contains(&head.host) || (exact.is_none() && routing.config.catch_all);
         let found: Option<(&Record, &NetworkPort)> = match exact {
             Some(page) => Some(page),
@@ -634,13 +703,7 @@ impl Proxy {
             return say(&mut client, "503 Service Unavailable", "The server is stopped").await;
         }
         let count = self.count(&record.config.id);
-        let to = SocketAddr::from((Ipv4Addr::LOCALHOST, port.host_port as u16));
-        let Ok(Ok(mut server)) = timeout(PATIENCE, TcpStream::connect(to)).await else {
-            return say(&mut client, "502 Bad Gateway", "The page does not answer").await;
-        };
-        server.set_nodelay(true)?;
-        server.write_all(&head.forward(address.ip())).await?;
-        relay(client, server, &count).await
+        page_at(client, &head, port.host_port as u16, address, &count).await
     }
 }
 
@@ -688,6 +751,17 @@ fn check(routing: &mut Routing, panel: u16) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Join who asks for a web page and the program that has it.
+async fn page_at(mut client: Client, head: &Head, port: u16, address: SocketAddr, count: &Count) -> anyhow::Result<()> {
+    let to = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let Ok(Ok(mut server)) = timeout(PATIENCE, TcpStream::connect(to)).await else {
+        return say(&mut client, "502 Bad Gateway", "The page does not answer").await;
+    };
+    server.set_nodelay(true)?;
+    server.write_all(&head.forward(address.ip())).await?;
+    relay(client, server, count).await
 }
 
 fn wanted(routing: &Routing) -> impl Iterator<Item = &ProxyListener> {

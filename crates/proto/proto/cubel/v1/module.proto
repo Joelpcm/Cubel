@@ -118,15 +118,6 @@ service ModuleService {
       scope: OBJECT_SCOPE_MODULE
     };
   }
-  // Recreates a module container with current config
-  rpc RecreateModule(RecreateModuleRequest) returns (RecreateModuleResponse) {
-    option (cubel.options.v1.perm) = {
-      resource: RESOURCE_TYPE_MODULES
-      action: ACTION_TYPE_RESTART
-      object_id_field: "id"
-      scope: OBJECT_SCOPE_MODULE
-    };
-  }
 
   // Fetches recent module container logs
   rpc GetModuleLogs(GetModuleLogsRequest) returns (GetModuleLogsResponse) {
@@ -137,61 +128,11 @@ service ModuleService {
       scope: OBJECT_SCOPE_MODULE
     };
   }
-  // Finds next unused module port
-  rpc GetNextAvailableModulePort(GetNextAvailableModulePortRequest) returns (GetNextAvailableModulePortResponse) {
-    option (cubel.options.v1.perm) = {
-      resource: RESOURCE_TYPE_MODULES
-      action: ACTION_TYPE_READ
-    };
-  }
   // Lists template aliases with example values
   rpc GetAvailableAliases(GetAvailableAliasesRequest) returns (GetAvailableAliasesResponse) {
     option (cubel.options.v1.perm) = {
       resource: RESOURCE_TYPE_MODULES
       action: ACTION_TYPE_READ
-    };
-  }
-  // Resolves all aliases for a given context
-  rpc GetResolvedAliases(GetResolvedAliasesRequest) returns (GetResolvedAliasesResponse) {
-    option (cubel.options.v1.perm) = {
-      resource: RESOURCE_TYPE_MODULES
-      action: ACTION_TYPE_READ
-    };
-  }
-
-  // Reads any input a running module is waiting on
-  rpc GetModulePrompt(GetModulePromptRequest) returns (GetModulePromptResponse) {
-    option (cubel.options.v1.perm) = {
-      resource: RESOURCE_TYPE_MODULES
-      action: ACTION_TYPE_READ
-      object_id_field: "id"
-      scope: OBJECT_SCOPE_MODULE
-    };
-  }
-  // Delivers a user's answer to a waiting module
-  rpc AnswerModulePrompt(AnswerModulePromptRequest) returns (AnswerModulePromptResponse) {
-    option (cubel.options.v1.perm) = {
-      resource: RESOURCE_TYPE_MODULES
-      action: ACTION_TYPE_UPDATE
-      object_id_field: "id"
-      scope: OBJECT_SCOPE_MODULE
-    };
-  }
-  // Lists pending input prompts across modules
-  rpc ListModulePrompts(ListModulePromptsRequest) returns (ListModulePromptsResponse) {
-    option (cubel.options.v1.perm) = {
-      resource: RESOURCE_TYPE_MODULES
-      action: ACTION_TYPE_READ
-    };
-  }
-
-  // Reads the status snapshot a running module serves
-  rpc GetModuleStatusSnapshot(GetModuleStatusSnapshotRequest) returns (GetModuleStatusSnapshotResponse) {
-    option (cubel.options.v1.perm) = {
-      resource: RESOURCE_TYPE_MODULES
-      action: ACTION_TYPE_READ
-      object_id_field: "id"
-      scope: OBJECT_SCOPE_MODULE
     };
   }
 }
@@ -222,6 +163,7 @@ message GetModuleTemplateResponse {
 
 // CreateModuleTemplateRequest contains fields for a new custom template.
 message CreateModuleTemplateRequest {
+  reserved 7, 8, 10, 15, 17, 20, 21, 25, 26;
   // Display name.
   string name = 1;
   // Human-readable description.
@@ -234,14 +176,8 @@ message CreateModuleTemplateRequest {
   map<string, string> default_env = 5;
   // Default volume mounts.
   repeated VolumeMount default_volumes = 6;
-  // HTTP path for health checks.
-  string health_check_path = 7;
-  // Port to use for health checks.
-  int32 health_check_port = 8;
   // Whether instances must be attached to a server.
   bool requires_server = 9;
-  // Whether instances can be proxied.
-  bool supports_proxy = 10;
   // Lucide icon name.
   string icon = 11;
   // Category for grouping.
@@ -250,30 +186,18 @@ message CreateModuleTemplateRequest {
   string documentation = 13;
   // Default port configurations.
   repeated NetworkPort ports = 14;
-  // Suggested dependency template IDs.
-  repeated string suggested_dependencies = 15;
   // Default event hooks.
   repeated ModuleEventHook default_hooks = 16;
-  // Custom metadata.
-  map<string, string> metadata = 17;
   // Optional CMD override to run in the container
   string default_cmd = 18;
   // Default access URL templates
   repeated string default_access_urls = 19;
-  // Default UID to run the container
-  string default_uid = 20;
-  // Default GID to run the container
-  string default_gid = 21;
   // Default init command to exec after start
   string default_init_command = 22;
   // Default delay before running init command
   int32 default_init_command_delay = 23;
   // Default restart after init
   bool default_restart_after_init = 24;
-  // Container security options
-  repeated string default_security_opt = 25;
-  // Container dir an uploaded cert pair mounts into
-  string cert_mount_path = 26;
 }
 
 // CreateModuleTemplateResponse contains the created template.
@@ -283,6 +207,7 @@ message CreateModuleTemplateResponse {
 
 // UpdateModuleTemplateRequest contains fields to update on an existing template.
 message UpdateModuleTemplateRequest {
+  reserved 8, 9, 11, 16, 18, 21, 22, 26, 27;
   // Template ID to update.
   string id = 1;
   optional string name = 2;
@@ -291,27 +216,17 @@ message UpdateModuleTemplateRequest {
   repeated ModuleConfigField config_fields = 5;
   map<string, string> default_env = 6;
   repeated VolumeMount default_volumes = 7;
-  optional string health_check_path = 8;
-  optional int32 health_check_port = 9;
   optional bool requires_server = 10;
-  optional bool supports_proxy = 11;
   optional string icon = 12;
   optional string category = 13;
   optional string documentation = 14;
   repeated NetworkPort ports = 15;
-  repeated string suggested_dependencies = 16;
   repeated ModuleEventHook default_hooks = 17;
-  map<string, string> metadata = 18;
   optional string default_cmd = 19;
   repeated string default_access_urls = 20;
-  optional string default_uid = 21;
-  optional string default_gid = 22;
   optional string default_init_command = 23;
   optional int32 default_init_command_delay = 24;
   optional bool default_restart_after_init = 25;
-  repeated string default_security_opt = 26;
-  // Container dir an uploaded cert pair mounts into
-  optional string cert_mount_path = 27;
 }
 
 // UpdateModuleTemplateResponse contains the updated template.
@@ -356,6 +271,7 @@ message GetModuleResponse {
 
 // CreateModuleRequest contains fields for a new module instance.
 message CreateModuleRequest {
+  reserved 15, 16, 17, 19, 22, 23, 27, 28, 29;
   // Display name.
   string name = 1;
   // ID of the server to attach this module to.
@@ -382,36 +298,18 @@ message CreateModuleRequest {
   repeated NetworkPort ports = 13;
   // Module dependencies.
   repeated ModuleDependency dependencies = 14;
-  // Seconds between health checks.
-  int32 health_check_interval = 15;
-  // Seconds to wait for health check response.
-  int32 health_check_timeout = 16;
-  // Failed checks before marking unhealthy.
-  int32 health_check_retries = 17;
   // Event hooks.
   repeated ModuleEventHook event_hooks = 18;
-  // Custom metadata.
-  map<string, string> metadata = 19;
   // Optional command override
   string cmd_override = 20;
   // Access URL templates
   repeated string access_urls = 21;
-  // UID to run the container
-  string uid = 22;
-  // GID to run the container
-  string gid = 23;
   // Init command to exec after start
   string init_command = 24;
   // Delay before running init command
   int32 init_command_delay = 25;
   // Restart after init
   bool restart_after_init = 26;
-  // Pem chain for templates that mount certificates
-  string cert_pem = 27;
-  // Matching pem private key
-  string key_pem = 28;
-  // Log driver override (e.g. "local", "json-file")
-  string log_driver = 29;
 }
 
 // CreateModuleResponse contains the created module.
@@ -421,6 +319,7 @@ message CreateModuleResponse {
 
 // UpdateModuleRequest contains fields to update on an existing module.
 message UpdateModuleRequest {
+  reserved 13, 14, 15, 17, 20, 21, 26, 27, 28;
   // Module ID to update.
   string id = 1;
   optional string name = 2;
@@ -433,27 +332,15 @@ message UpdateModuleRequest {
   optional bool detached = 10;
   repeated NetworkPort ports = 11;
   repeated ModuleDependency dependencies = 12;
-  optional int32 health_check_interval = 13;
-  optional int32 health_check_timeout = 14;
-  optional int32 health_check_retries = 15;
   repeated ModuleEventHook event_hooks = 16;
-  map<string, string> metadata = 17;
   optional string cmd_override = 18;
   // Access URL templates
   repeated string access_urls = 19;
-  optional string uid = 20;
-  optional string gid = 21;
   optional string init_command = 22;
   optional int32 init_command_delay = 23;
   optional bool restart_after_init = 24;
   // Empty repeated cannot signal removal on its own
   bool clear_ports = 25;
-  // Pem chain replacing the mounted certificate
-  optional string cert_pem = 26;
-  // Matching pem private key
-  optional string key_pem = 27;
-  // Log driver override (e.g. "local", "json-file")
-  optional string log_driver = 28;
 }
 
 // UpdateModuleResponse contains the updated module.
@@ -503,17 +390,6 @@ message RestartModuleResponse {
   ModuleStatus status = 1;
 }
 
-// RecreateModuleRequest specifies which module to recreate.
-message RecreateModuleRequest {
-  // Module ID to recreate.
-  string id = 1;
-}
-
-// RecreateModuleResponse contains the operation result.
-message RecreateModuleResponse {
-  ModuleStatus status = 1;
-}
-
 // GetModuleLogsRequest specifies log retrieval parameters.
 message GetModuleLogsRequest {
   // Module ID to get logs for.
@@ -530,46 +406,14 @@ message GetModuleLogsResponse {
   int32 total = 2;
 }
 
-// GetNextAvailableModulePortRequest optionally provides server context.
-message GetNextAvailableModulePortRequest {
-  // Server ID for context (optional).
-  optional string server_id = 1;
-}
-
-// GetNextAvailableModulePortResponse contains port allocation information.
-message GetNextAvailableModulePortResponse {
-  // Next available port number.
-  int32 port = 1;
-  // Currently used ports.
-  repeated UsedPort used_ports = 2;
-}
-
-// AliasCategory groups aliases by their source.
-enum AliasCategory {
-  option (cubel.options.v1.enum_type) = {label: "Alias Category"};
-  ALIAS_CATEGORY_UNSPECIFIED = 0 [(cubel.options.v1.value) = {label: "Other"}];
-  // Aliases for server fields (e.g., {{server.id}}).
-  ALIAS_CATEGORY_SERVER = 1 [(cubel.options.v1.value) = {label: "Server"}];
-  // Aliases for module fields (e.g., {{module.name}}).
-  ALIAS_CATEGORY_MODULE = 2 [(cubel.options.v1.value) = {label: "Module"}];
-  // Special computed aliases (e.g., {{timestamp}}).
-  ALIAS_CATEGORY_SPECIAL = 3 [(cubel.options.v1.value) = {label: "Special"}];
-}
-
-// AliasInfo describes an available template alias.
+// A word that is replaced by its value when a module starts.
 message AliasInfo {
-  // The alias syntax (e.g., "{{server.id}}").
+  reserved 3, 5, 6;
+  // Such as "{{server.id}}"
   string alias = 1;
-  // Human-readable description of what this alias resolves to.
   string description = 2;
-  // Category this alias belongs to.
-  AliasCategory category = 3;
-  // Example resolved value when context is available.
+  // Its value now, if it is known
   string example_value = 4;
-  // Dotted lookup path inside the source struct.
-  string path = 5;
-  // Go type name of the resolved field.
-  string field_type = 6;
 }
 
 // GetAvailableAliasesRequest optionally provides context for alias resolution.
@@ -583,101 +427,4 @@ message GetAvailableAliasesRequest {
 // GetAvailableAliasesResponse contains all available aliases.
 message GetAvailableAliasesResponse {
   repeated AliasInfo aliases = 1;
-}
-
-// GetResolvedAliasesRequest provides context for alias resolution.
-message GetResolvedAliasesRequest {
-  // Server ID for server context.
-  optional string server_id = 1;
-  // Module ID for module context.
-  optional string module_id = 2;
-}
-
-// GetResolvedAliasesResponse contains all aliases with resolved values.
-message GetResolvedAliasesResponse {
-  // Map of alias (ie "{{server.id}}") to resolved value.
-  map<string, string> aliases = 1;
-}
-
-// One piece of input a running module awaits.
-message ModulePrompt {
-  // Stable id for this prompt within the module.
-  string id = 1;
-  // Short heading shown to the user.
-  string title = 2;
-  // Longer explanation of what is needed.
-  string message = 3;
-  // Input widget kind, reuses the config field types.
-  ModuleConfigFieldType kind = 4;
-  // Choices when kind is select.
-  repeated ModuleConfigOption options = 5;
-  // Placeholder hint for the input.
-  string placeholder = 6;
-  // When the module raised this prompt.
-  google.protobuf.Timestamp created_at = 7;
-}
-
-// GetModulePromptRequest specifies which module to poll.
-message GetModulePromptRequest {
-  // Module ID to poll.
-  string id = 1;
-}
-
-// GetModulePromptResponse carries any pending prompt.
-message GetModulePromptResponse {
-  // True when the module is waiting on input.
-  bool pending = 1;
-  // The pending prompt, set only when pending.
-  ModulePrompt prompt = 2;
-}
-
-// AnswerModulePromptRequest delivers a user answer.
-message AnswerModulePromptRequest {
-  // Module ID to answer.
-  string id = 1;
-  // Prompt id the answer belongs to.
-  string prompt_id = 2;
-  // The user provided value.
-  string value = 3;
-}
-
-// AnswerModulePromptResponse reports whether the module took the answer.
-message AnswerModulePromptResponse {
-  // True when the module accepted the value.
-  bool accepted = 1;
-}
-
-// ListModulePromptsRequest scopes the prompt scan.
-message ListModulePromptsRequest {
-  // Filter by parent server ID.
-  optional string server_id = 1;
-}
-
-// PendingModulePrompt pairs a waiting module with its prompt.
-message PendingModulePrompt {
-  // Module that raised the prompt.
-  string module_id = 1;
-  // Module display name.
-  string module_name = 2;
-  // The input being waited on.
-  ModulePrompt prompt = 3;
-}
-
-// ListModulePromptsResponse lists modules awaiting user input.
-message ListModulePromptsResponse {
-  repeated PendingModulePrompt prompts = 1;
-}
-
-// GetModuleStatusSnapshotRequest specifies which module to read.
-message GetModuleStatusSnapshotRequest {
-  // Module ID to read.
-  string id = 1;
-}
-
-// GetModuleStatusSnapshotResponse carries module reported status fields.
-message GetModuleStatusSnapshotResponse {
-  // True when the module served a snapshot.
-  bool available = 1;
-  // Snapshot fields as display strings.
-  map<string, string> fields = 2;
 }

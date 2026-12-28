@@ -111,12 +111,21 @@ impl Hello {
         self.host.split('\0').next().unwrap_or_default()
     }
 
-    /// The same with another name. Only the marks of Forge stay: what other
-    /// proxies add there would let anybody say who they are.
+    /// The same with another name. Only the marks of Forge stay, and what
+    /// Geyser says of a player, encrypted with the key of the server: what
+    /// other proxies add there would let anybody say who they are.
     pub fn rename(&mut self, name: &str) {
-        let marks: Vec<&str> =
-            self.host.split('\0').skip(1).filter(|part| part.starts_with("FML") || part.starts_with("FORGE")).collect();
+        let marks: Vec<&str> = self
+            .host
+            .split('\0')
+            .skip(1)
+            .filter(|part| ["FML", "FORGE"].iter().any(|own| part.starts_with(own)))
+            .collect();
+        let player = self.host.split('\0').skip(1).find(|part| part.starts_with(FLOODGATE)).map(str::to_owned);
         self.host = if marks.is_empty() { name.to_owned() } else { format!("{name}\0{}\0", marks.join("\0")) };
+        if let Some(player) = player {
+            self.host = format!("{}\0{player}", self.host.trim_end_matches('\0'));
+        }
     }
 
     pub fn write(&self) -> Vec<u8> {
@@ -128,6 +137,9 @@ impl Hello {
         packet(0, &body)
     }
 }
+
+/// How what Geyser says of a player begins.
+const FLOODGATE: &str = "^Floodgate^";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -358,6 +370,10 @@ mod tests {
         hello.host = "play.lan\x001.2.3.4\x00uuid of somebody else".into();
         hello.rename("localhost");
         assert_eq!(hello.host, "localhost");
+        // What Geyser says of a Bedrock player, which Floodgate checks with its key.
+        hello.host = "play.lan\0^Floodgate^>secret".into();
+        hello.rename("localhost");
+        assert_eq!(hello.host, "localhost\0^Floodgate^>secret");
         assert!(Hello::read(&raw[1..6]).is_err());
     }
 

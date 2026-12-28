@@ -161,7 +161,9 @@
 		return v >= 1024 ? `${(v / 1024).toFixed(1)}G` : `${Math.round(v)}M`;
 	}
 
-	let tpsPoints = $derived(samples.map((s) => ({ ts: sampleTs(s), value: s.tps })));
+	let tpsPoints = $derived(
+		samples.filter((s) => s.tps > 0).map((s) => ({ ts: sampleTs(s), value: s.tps }))
+	);
 	let msptPoints = $derived(samples.map((s) => ({ ts: sampleTs(s), value: s.mspt })));
 	let playerPoints = $derived(samples.map((s) => ({ ts: sampleTs(s), value: s.players })));
 	// Normalize per-core CPU usage to total host percentage

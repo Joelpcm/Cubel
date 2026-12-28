@@ -155,25 +155,25 @@
 		if (isPublic) return;
 		try {
 			const authStatus = await authStore.checkAuthStatus();
-			loading = false;
 			if (authStatus.enabled) {
 				if (authStatus.firstUserSetup) {
-					goto(resolvePath('/login'));
+					await goto(resolvePath('/login'));
 					return;
 				}
 				// Session already validated inside checkAuthStatus
 				const state = get(authStore);
 				if (!state.isAuthenticated && !state.anonymousAccessEnabled) {
-					goto(resolvePath('/login'));
+					await goto(resolvePath('/login'));
 					return;
 				}
 			} else if (!authStatus.open) {
-				goto(resolvePath('/login'));
+				await goto(resolvePath('/login'));
 				return;
 			}
 		} catch (err) {
-			loading = false;
 			console.debug(`Cubel auth bootstrap error: ${err}`);
+		} finally {
+			loading = false;
 		}
 	}
 

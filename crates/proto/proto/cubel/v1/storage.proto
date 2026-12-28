@@ -1538,7 +1538,7 @@ message ServerProperties {
   }];
   optional string motd = 27 [(cubel.options.v1.prop) = {
     prop: "motd"
-    default_value: "A Cubel Server"
+    default_value: "A Minecraft Server"
     desc: "What is read under the name of the server in the list of the game"
     input: "text"
     label: "Message of the Day"

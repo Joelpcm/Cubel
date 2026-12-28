@@ -10,6 +10,7 @@
 	import { onMount } from 'svelte';
 	import { notify } from '$lib/stores/activity.svelte';
 	import type { Server, Mod } from '$lib/proto/cubel/v1/storage_pb';
+	import ModSearchDialog from './mod-search-dialog.svelte';
 	import { formatBytes } from '$lib/utils';
 	import { formatDate } from '$lib/utils/time';
 	import { uploadFile, cancelUpload, type UploadProgress } from '$lib/utils/chunked-upload';
@@ -32,6 +33,7 @@
 	let deleteOpen = $state(false);
 	let filterText = $state('');
 	let dragActive = $state(false);
+	let searchOpen = $state(false);
 
 	onMount(() => {
 		void loadMods();
@@ -245,7 +247,16 @@
 							{enabledCount}/{mods.length} enabled
 						</span>
 					{/if}
-					<Button onclick={() => fileInput?.click()} disabled={uploading} size="sm">
+					<Button onclick={() => (searchOpen = true)} size="sm">
+						<Search class="size-4" />
+						Add {dirLabel.toLowerCase()}
+					</Button>
+					<Button
+						onclick={() => fileInput?.click()}
+						disabled={uploading}
+						size="sm"
+						variant="outline"
+					>
 						{#if uploading}
 							<Loader2 class="size-4 animate-spin" />
 						{:else}
@@ -310,11 +321,11 @@
 				<EmptyState
 					icon={Package}
 					title="No {dirLabel.toLowerCase()} installed"
-					description="Upload .jar or .zip files, or drag and drop them anywhere here."
+					description="Choose them from Modrinth, or drop your .jar or .zip files here."
 				>
-					<Button onclick={() => fileInput?.click()} disabled={uploading} size="sm">
-						<Upload class="size-4" />
-						Upload
+					<Button onclick={() => (searchOpen = true)} size="sm">
+						<Search class="size-4" />
+						Add {dirLabel.toLowerCase()}
 					</Button>
 				</EmptyState>
 			</div>
@@ -419,3 +430,13 @@
 	destructive
 	onConfirm={confirmDelete}
 />
+
+{#if canHaveMods()}
+	<ModSearchDialog
+		bind:open={searchOpen}
+		{server}
+		installed={mods}
+		kind={dirLabel.toLowerCase()}
+		onInstalled={loadMods}
+	/>
+{/if}

@@ -388,14 +388,19 @@ fn split_lines(chunks: BoxStream<'static, Vec<u8>>) -> impl Stream<Item = Vec<u8
     .filter(|line| std::future::ready(!line.is_empty()))
 }
 
-/// Podman writes the time before each line.
+/// Podman writes the time before each line, and again if a program wrote only
+/// the beginning of it before.
 fn dated(raw: &[u8]) -> Line {
     let text = clean(raw);
-    let read = text.split_once(' ').and_then(|(time, rest)| {
-        let time = chrono::DateTime::parse_from_rfc3339(time).ok()?;
-        Some((time.timestamp_millis(), rest.to_owned()))
-    });
-    read.unwrap_or_else(|| (chrono::Utc::now().timestamp_millis(), text))
+    let (mut at, mut rest) = (None, text.as_str());
+    loop {
+        let (first, more) = rest.split_once(' ').unwrap_or((rest, ""));
+        let time = first.contains('T').then(|| chrono::DateTime::parse_from_rfc3339(first).ok()).flatten();
+        let Some(time) = time else { break };
+        at.get_or_insert(time.timestamp_millis());
+        rest = more;
+    }
+    (at.unwrap_or_else(|| chrono::Utc::now().timestamp_millis()), rest.to_owned())
 }
 
 /// Text without colours or other orders for a terminal.
@@ -431,6 +436,8 @@ mod tests {
 
     #[tokio::test]
     async fn puts_lines_together() {
+        assert_eq!(dated(b"2026-12-28T10:00:00Z 2026-12-28T10:00:02Z a b"), (1_798_452_000_000, "a b".into()));
+        assert_eq!(dated(b"2026-12-28T10:00:00Z").1, "");
         let chunks = ["2026-12-28T10:00:00.5Z \u{1b}[32mon", "e\r\n2026-12-28T10:00:01Z two\nthr", "ee"];
         let chunks = futures_util::stream::iter(chunks.map(|chunk| chunk.as_bytes().to_vec())).boxed();
         let lines: Vec<Line> = split_lines(chunks).map(|raw| dated(&raw)).collect().await;

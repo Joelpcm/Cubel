@@ -23,11 +23,14 @@ pub mod net;
 pub mod oidc;
 pub mod packs;
 pub mod ping;
+pub mod proxy;
 pub mod rooted;
+pub mod routing;
 pub mod servers;
 pub mod settings;
 pub mod tasks;
 pub mod transfers;
 pub mod versions;
+pub mod wire;
 
 pub use cubel_proto::{Timestamp, meta, rpc, v1 as proto};

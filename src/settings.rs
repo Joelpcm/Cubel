@@ -188,6 +188,10 @@ pub fn server_properties(old: &str, server: &Server, settings: &Settings) -> Str
     // The port outside the container is the one that changes.
     wanted.insert("server-port", GAME_PORT.to_string());
     wanted.remove("server-ip");
+    if flag(settings, "enableAutopause") {
+        // The game thinks that it hung while it was frozen, and ends itself.
+        wanted.insert("max-tick-time", "-1".into());
+    }
 
     let unicode = flag(settings, "serverPropertiesEscapeUnicode");
     let mut out = String::new();

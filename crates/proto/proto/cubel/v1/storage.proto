@@ -747,7 +747,7 @@ message NetworkPort {
   int32 host_port = 3;
   // Defaults to tcp when unspecified
   ModuleProtocol protocol = 4;
-  // Routes through the proxy instead of a host bind
+  // Served by hostname on the listeners instead of by its port, http ports only
   bool proxy_enabled = 5;
   // Override the owning server hostnames for routed ports
   repeated string hostnames = 6;
@@ -998,8 +998,8 @@ message ProxyListener {
   bool is_default = 6;
   google.protobuf.Timestamp created_at = 7;
   google.protobuf.Timestamp updated_at = 8;
-  // Created on demand for a routed port, not by hand
-  bool auto_created = 9;
+  // Why its port could not be opened, computed at read time
+  string error = 9;
   // Expect and parse PROXY protocol v1/v2 on ingress
   bool ingress_proxy_protocol = 10;
   // CIDR whitelist allowed to send PROXY protocol headers
@@ -1387,10 +1387,6 @@ message ProxyConfig {
   google.protobuf.Timestamp updated_at = 4;
   // Panel also answers unmatched hostnames
   bool catch_all = 5;
-  // Panel lobby answers unrouted game joins
-  bool lobby = 6;
-  // Lobby verifies joins against mojang
-  bool lobby_online = 7;
   // Base domain hostname suggestions derive under
   string base_url = 8;
 }
@@ -2264,7 +2260,7 @@ message ServerProperties {
   }];
   optional bool enable_autopause = 108 [(cubel.options.v1.prop) = {
     default_value: "false"
-    desc: "Pause the container when idle; wakes on player connect (proxied servers only)"
+    desc: "Freeze the server when nobody plays, so that it uses no processor. It goes on when somebody joins. Only for servers with an address in the proxy"
     input: "checkbox"
     label: "Enable Auto-Pause"
     category: "autopause"
@@ -2306,7 +2302,7 @@ message ServerProperties {
   }];
   optional bool enable_wake_on_connect = 114 [(cubel.options.v1.prop) = {
     default_value: "false"
-    desc: "Keep this server joinable while stopped; joining starts it up (proxied servers only)"
+    desc: "Joining the server while it is stopped starts it, and the player waits until it is ready. With a white list, only those in it can. Only for servers with an address in the proxy"
     input: "checkbox"
     label: "Wake on Connect"
     category: "proxy"
@@ -2320,7 +2316,7 @@ message ServerProperties {
   }];
   optional bool enable_proxy_protocol = 115 [(cubel.options.v1.prop) = {
     default_value: "false"
-    desc: "Send PROXY protocol v2 headers so the server sees real client IPs; the server software must expect proxy protocol (e.g. Paper's proxy-protocol setting) or connections will fail"
+    desc: "Tell the server the real address of each player, which bans by address need. Cubel prepares Paper and those based on it; others need a mod that understands the PROXY protocol, or nobody will be able to join"
     input: "checkbox"
     label: "Send PROXY Protocol"
     category: "proxy"

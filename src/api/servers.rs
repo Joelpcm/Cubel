@@ -128,10 +128,11 @@ impl Api {
         _: GetNextAvailablePortRequest,
     ) -> Result<GetNextAvailablePortResponse> {
         let all = self.servers.list()?;
-        let port = servers::free_port(&all)
+        let port = servers::free_port(&all, &self.servers.routing())
             .ok_or_else(|| Error::new(Code::ResourceExhausted, "there are no free ports"))?
             .into();
-        let used_ports = servers::used_ports(&all).into_iter().map(|port| UsedPort { port }).collect();
+        let used_ports =
+            servers::used_ports(&all, &self.servers.routing()).into_iter().map(|port| UsedPort { port }).collect();
         Ok(GetNextAvailablePortResponse { port, used_ports })
     }
 
@@ -173,7 +174,7 @@ impl Api {
             pack = version.id;
         }
         let port = match request.port {
-            0 => servers::free_port(&self.servers.list()?).unwrap_or_default().into(),
+            0 => servers::free_port(&self.servers.list()?, &self.servers.routing()).unwrap_or_default().into(),
             port => port,
         };
         let memory = match request.memory {
@@ -198,6 +199,8 @@ impl Api {
             detached: request.detached,
             additional_ports: request.additional_ports,
             docker_overrides: request.docker_overrides,
+            proxy_hostnames: request.proxy_hostnames,
+            proxy_listener_id: request.proxy_listener_id,
             ..Default::default()
         };
         let mut chosen = HashMap::new();

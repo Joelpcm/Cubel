@@ -1,6 +1,6 @@
 # Rewriting the backend in Rust
 
-Status: phases 1 to 7 done, on `feat/rust-backend`. The Go backend stays in the
+Status: phases 1 to 8 done, on `feat/rust-backend`. The Go backend stays in the
 repository, and keeps being the one that is released, until the Rust one does
 everything it does.
 
@@ -137,6 +137,26 @@ Phase 12 is the first point where the Rust version can be released.
   the next time.
 - Operators and white list are given to the game as commands, so that it finds out
   the identifier of each player by itself.
+- The proxy tells servers apart by the name that the player wrote. A server that it
+  serves only opens its port inside the machine, so nobody goes around it. Each one
+  keeps its own port, so turning the proxy off needs no conversion.
+- Turning it on moves the server that had its port to another one and sends to it
+  whoever uses an unknown address: those who joined before still can.
+- Instead of a lobby (a small world that would have to be written again for each
+  version of the game), who joins a sleeping server waits in the screen of joining.
+  From 1.13 there is no hurry; before, 22 seconds.
+- With a white list, only those in it wake a server. The names are not proved then,
+  but this keeps out the robots that try addresses.
+- Only web pages and games go by name. UDP and other TCP ports are opened directly,
+  as the proxy could not tell two of them apart anyway.
+- HTTPS stays for the proxy that people already have in front (Caddy, Nginx Proxy
+  Manager...): DiscoPanel does not issue certificates either.
+- What the first server says of forwarded players is removed, as it would let
+  anybody say who they are. Cubel prepares Paper to receive the real address.
+- A frozen server forgets the watchdogs of the game and of Paper, which would end it
+  when waking.
+- The public address is asked to checkip.amazonaws.com, only when somebody opens the
+  map of the network, once an hour at most.
 
 ## Checked for real
 
@@ -144,13 +164,14 @@ Phase 12 is the first point where the Rust version can be released.
 stops real servers. On 2026-12-28 these passed: Vanilla 1.21.11 and 1.8.9; Paper,
 Folia, Purpur and Fabric 1.21.11; Quilt, NeoForge and Forge 1.21.1; NeoForge and
 Forge 1.20.1; Forge 1.12.2; and the modpack Cobblemon for Fabric. Backups with the game running and scripts
-passed on Paper 1.21.11 and Vanilla 1.8.9. CurseForge is only
+passed on Paper 1.21.11 and Vanilla 1.8.9. The proxy started, froze and woke a Paper
+1.21.11, which saw the real address of the player. CurseForge is only
 tested against a fake one, because a key is needed.
 
 ## Pending
 
 - Who owns a module (`Accounts::admit` refuses them until phase 10).
 - A task on the event of deleting a server may not run: the server is gone first.
-- Settings that are kept but do nothing yet: icon, pause when empty, proxy, Doctor.
+- Settings that are kept but do nothing yet: icon, Doctor.
 - Lists of versions of each loader, to choose instead of typing.
 - Hybrids with a published source: Arclight, Mohist, Youer, Banner, Ketting.

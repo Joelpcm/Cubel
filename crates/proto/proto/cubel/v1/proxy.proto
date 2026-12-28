@@ -81,13 +81,6 @@ service ProxyService {
       action: ACTION_TYPE_READ
     };
   }
-  // Preview what disabling the proxy converts
-  rpc GetProxyDisableImpact(GetProxyDisableImpactRequest) returns (GetProxyDisableImpactResponse) {
-    option (cubel.options.v1.perm) = {
-      resource: RESOURCE_TYPE_PROXY
-      action: ACTION_TYPE_READ
-    };
-  }
 }
 
 // Route serving state
@@ -112,8 +105,6 @@ enum NetworkReservationKind {
   NETWORK_RESERVATION_KIND_SOCKET = 2 [(cubel.options.v1.value) = {label: "Listener socket"}];
   // Hostname route inside a shared socket
   NETWORK_RESERVATION_KIND_ROUTED = 3 [(cubel.options.v1.value) = {label: "Routed"}];
-  // Hostnameless fallback forward, one per transport per port
-  NETWORK_RESERVATION_KIND_RELAY = 4 [(cubel.options.v1.value) = {label: "Relay"}];
 }
 
 // Who holds a network reservation
@@ -211,14 +202,8 @@ message GetProxyStatusResponse {
   int32 active_routes = 7;
   // Panel also answers unmatched hostnames
   bool catch_all = 8;
-  // Panel lobby answers unrouted game joins
-  bool lobby = 9;
-  // Lobby verifies joins against mojang
-  bool lobby_online = 10;
-  // Players standing in the lobby right now
-  int32 lobby_members = 11;
-  // Lobby members waiting per waking server id
-  map<string, int32> lobby_waiting = 12;
+  // Players held while they join, by the server they wait for
+  map<string, int32> waiting = 12;
   // Saved base domain, empty means auto
   string base_url = 13;
   // Base domain in effect right now
@@ -234,57 +219,10 @@ message UpdateProxyConfigRequest {
   bool enabled = 1;
   // Hostnames the panel answers on
   repeated string hostnames = 2;
-  // Converts proxied servers to direct ports on disable
-  bool convert_to_direct = 3;
-  // Port picks for the convert, missing servers auto assign
-  repeated ProxiedServerImpact assignments = 4;
   // Panel also answers unmatched hostnames
   bool catch_all = 5;
-  // Panel lobby answers unrouted game joins
-  // Absent keeps the saved value
-  optional bool lobby = 6;
-  // Lobby verifies joins against mojang
-  // Absent keeps the saved value
-  optional bool lobby_online = 7;
   // Base domain, absent keeps the saved value
   optional string base_url = 8;
-}
-
-// Empty impact request
-message GetProxyDisableImpactRequest {}
-
-// One proxied server and its proposed direct port
-message ProxiedServerImpact {
-  string server_id = 1;
-  // Hostnames the server loses on convert
-  repeated string hostnames = 2;
-  // Rcon shadows at plus ten
-  int32 proposed_port = 3;
-}
-
-// One proxied module port and its landing spot
-message ProxiedModulePortImpact {
-  string module_id = 1;
-  string port_name = 2;
-  int32 current_host_port = 3;
-  // Differs when the direct bind would collide
-  int32 proposed_host_port = 4;
-}
-
-// One proxied server extra port and its landing spot
-message ProxiedServerPortImpact {
-  string server_id = 1;
-  string port_name = 2;
-  int32 current_host_port = 3;
-  // Differs when the direct bind would collide
-  int32 proposed_host_port = 4;
-}
-
-// Everything a disable would convert
-message GetProxyDisableImpactResponse {
-  repeated ProxiedServerImpact servers = 1;
-  repeated ProxiedModulePortImpact module_ports = 2;
-  repeated ProxiedServerPortImpact server_ports = 3;
 }
 
 // Empty listeners request

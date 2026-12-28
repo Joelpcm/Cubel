@@ -16,20 +16,25 @@ use crate::{
     packs::{self, Packs},
     ping,
     proto::{
-        BackupReason, BackupScope, LogEntry, ModuleProtocol, Server, ServerAction, ServerActionKind,
+        BackupReason, BackupScope, LogEntry, ModLoader, ModuleProtocol, Server, ServerAction, ServerActionKind,
         ServerStatus as Status, TriggeredEventType as Kind,
     },
+    proxy,
     rooted::Rooted,
+    routing::{Routing, is_page},
     settings::{self, GAME_PORT, Settings, flag, number, text},
 };
 use futures_util::StreamExt;
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
 use rusqlite::{OptionalExtension, Transaction, params};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
     net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicI64, Ordering::SeqCst},
+    },
     time::{Duration, Instant},
 };
 use tokio::sync::{broadcast, watch};
@@ -43,6 +48,9 @@ const RESTARTS: usize = 3;
 const RESTARTS_WITHIN: Duration = Duration::from_secs(600);
 const MOST_COMMAND: usize = 32_500;
 const KEPT_ACTIONS: i64 = 2000;
+/// Added to the settings that a container started with when it expects to be
+/// told who is behind the proxy.
+const TOLD: &str = "+told";
 const DEFAULTS: &str = "servers.defaults";
 
 /// What is kept of a server.
@@ -65,6 +73,10 @@ pub(crate) struct Live {
     /// Who holds it copies, replaces or installs all the files.
     pub(crate) files: Arc<tokio::sync::Mutex<()>>,
     pub(crate) operation: Arc<Operation>,
+    /// Players that the proxy is bringing or keeps inside.
+    pub(crate) guests: AtomicI64,
+    /// Held while it freezes or wakes.
+    freezing: tokio::sync::Mutex<()>,
 }
 
 #[derive(Default)]
@@ -100,6 +112,7 @@ pub struct Servers {
     pub(crate) backups: PathBuf,
     live: Mutex<HashMap<String, Arc<Live>>>,
     events: broadcast::Sender<Event>,
+    routing: RwLock<Arc<Routing>>,
 }
 
 pub(crate) fn container(id: &str) -> String {
@@ -253,7 +266,7 @@ pub fn check(config: &mut Server, others: &[Record]) -> Result<()> {
 }
 
 /// The ports of the machine that a server uses, and whether they are UDP.
-fn ports(config: &Server) -> impl Iterator<Item = (i32, bool)> {
+pub(crate) fn ports(config: &Server) -> impl Iterator<Item = (i32, bool)> {
     let more = config.additional_ports.iter().map(|port| (port.host_port, port.protocol == ModuleProtocol::Udp as i32));
     std::iter::once((config.port, false)).chain(more)
 }
@@ -265,18 +278,19 @@ pub fn java_of(tag: &str) -> Option<u32> {
 }
 
 /// The first port that nobody uses.
-pub fn free_port(used: &[Record]) -> Option<u16> {
-    let taken: Vec<i32> = used.iter().flat_map(|record| ports(&record.config).map(|(port, _)| port)).collect();
+pub fn free_port(used: &[Record], routing: &Routing) -> Option<u16> {
+    let taken = used_ports(used, routing);
     (GAME_PORT..=65535)
         .filter(|port| !taken.contains(&i32::from(*port)))
         .find(|port| std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, *port)).is_ok())
 }
 
-pub fn used_ports(used: &[Record]) -> Vec<i32> {
-    used.iter().flat_map(|record| ports(&record.config).map(|(port, _)| port)).collect()
+pub fn used_ports(used: &[Record], routing: &Routing) -> Vec<i32> {
+    let servers = used.iter().flat_map(|record| ports(&record.config).map(|(port, _)| port));
+    servers.chain(routing.listeners.iter().map(|listener| listener.port)).collect()
 }
 
-fn fingerprint(record: &Record) -> String {
+fn fingerprint(record: &Record, routing: &Routing) -> String {
     let mut config = record.config.clone();
     // What does not reach the container.
     config.name.clear();
@@ -289,11 +303,21 @@ fn fingerprint(record: &Record) -> String {
     config.modpack_update_version_name.clear();
     config.modpack_update_file_date = None;
     config.modpack_update_dismissed_id.clear();
+    let served = routing.serves(&config);
+    config.proxy_hostnames.clear();
+    config.proxy_listener_id.clear();
+    config.proxy_catch_all = false;
+    let pages = routing.config.enabled;
+    for port in &mut config.additional_ports {
+        port.hostnames.clear();
+        port.catch_all = false;
+    }
+    let told = if served && flag(&record.settings, "enableProxyProtocol") { TOLD } else { "" };
     let settings: Vec<_> = record.settings.iter().collect();
     // Variables come in no order.
     let mut variables: Vec<_> = config.docker_overrides.iter_mut().flat_map(|own| own.environment.drain()).collect();
     variables.sort();
-    crypto::sha256_hex(format!("{config:?}{settings:?}{variables:?}"))
+    format!("{}{told}", crypto::sha256_hex(format!("{config:?}{settings:?}{variables:?}{served}{pages}")))
 }
 
 /// The newest version of a pack that somebody with this one would want.
@@ -343,6 +367,8 @@ impl Live {
             work: Mutex::default(),
             files: Arc::default(),
             operation: Arc::default(),
+            guests: AtomicI64::new(0),
+            freezing: Default::default(),
         }
     }
 
@@ -381,7 +407,7 @@ impl Live {
     }
 }
 
-const UP: &[Status] = &[Status::Starting, Status::Running, Status::Unhealthy];
+const UP: &[Status] = &[Status::Starting, Status::Running, Status::Unhealthy, Status::Paused];
 pub(crate) const DOWN: &[Status] = &[Status::Stopped, Status::Error];
 
 impl Servers {
@@ -391,11 +417,21 @@ impl Servers {
         installer: Installer,
         packs: Arc<Packs>,
         data: &Path,
-    ) -> Arc<Self> {
+    ) -> Result<Arc<Self>> {
         let (folder, backups) = (data.join("servers"), data.join("backups"));
         let imports = Imports::new(folder.join(".imports"));
         let events = broadcast::Sender::new(4096);
-        Arc::new(Self { accounts, engine, installer, packs, imports, folder, backups, live: Mutex::default(), events })
+        let routing = RwLock::new(Arc::new(accounts.db.with(Routing::load)?));
+        let live = Mutex::default();
+        Ok(Arc::new(Self { accounts, engine, installer, packs, imports, folder, backups, live, events, routing }))
+    }
+
+    pub fn routing(&self) -> Arc<Routing> {
+        self.routing.read().clone()
+    }
+
+    pub(crate) fn set_routing(&self, new: Routing) {
+        *self.routing.write() = Arc::new(new);
     }
 
     pub fn home(&self, id: &str) -> PathBuf {
@@ -420,7 +456,9 @@ impl Servers {
         self.accounts.db.with(|tx| {
             let mut record = find(tx, id)?;
             let done = change(&mut record)?;
-            check(&mut record.config, &list(tx)?)?;
+            let others = list(tx)?;
+            check(&mut record.config, &others)?;
+            self.routing().check(&mut record.config, &others)?;
             record.config.updated_at = Some(time(now()));
             save(tx, &record)?;
             Ok((record, done))
@@ -435,7 +473,9 @@ impl Servers {
         std::fs::create_dir_all(self.home(&config.id)).map_err(Error::internal)?;
         let id = config.id.clone();
         let kept = self.accounts.db.with(|tx| {
-            check(&mut config, &list(tx)?)?;
+            let others = list(tx)?;
+            check(&mut config, &others)?;
+            self.routing().check(&mut config, &others)?;
             let mut settings = defaults(tx)?;
             settings.remove(settings::KEY);
             settings::update(&mut settings, updates)?;
@@ -455,6 +495,56 @@ impl Servers {
 
     pub fn status(&self, id: &str) -> Status {
         self.live(id).status()
+    }
+
+    pub(crate) fn watch_status(&self, id: &str) -> watch::Receiver<Status> {
+        self.live(id).status.subscribe()
+    }
+
+    /// Whether the game that runs now waits to be told who is behind the proxy.
+    pub(crate) fn expects_header(&self, id: &str) -> bool {
+        self.live(id).seen.lock().fingerprint.ends_with(TOLD)
+    }
+
+    /// Let a frozen server go on.
+    pub async fn rouse(&self, id: &str) -> Result<()> {
+        let live = self.live(id);
+        let _freezing = live.freezing.lock().await;
+        if !live.turn(&[Status::Paused], Status::Running) {
+            return Ok(());
+        }
+        {
+            let mut seen = live.seen.lock();
+            seen.empty = Some((Instant::now(), true));
+        }
+        if let Err(error) = self.engine.resume(&container(id)).await {
+            live.turn(&[Status::Running], Status::Paused);
+            return Err(error.into());
+        }
+        live.say("info", "the server goes on");
+        self.act(id, "Cubel", ServerActionKind::ServerWake, "");
+        Ok(())
+    }
+
+    /// Freeze a server where nobody plays.
+    async fn pause(&self, id: &str, live: &Live) -> anyhow::Result<()> {
+        let _freezing = live.freezing.lock().await;
+        // Who joins looks at the state after saying that they come.
+        if !live.turn(&[Status::Running], Status::Paused) {
+            return Ok(());
+        }
+        let done = match live.guests.load(SeqCst) {
+            0 => self.engine.pause(&container(id)).await,
+            _ => Err(anyhow::anyhow!("somebody is joining")),
+        };
+        if let Err(error) = done {
+            live.turn(&[Status::Paused], Status::Running);
+            live.seen.lock().empty = None;
+            return Err(error);
+        }
+        live.say("info", "nobody is playing: the server is frozen until somebody joins");
+        self.act(id, "Cubel", ServerActionKind::ServerPause, "nobody was playing");
+        Ok(())
     }
 
     /// Wait until a server is in one of these states.
@@ -519,6 +609,10 @@ impl Servers {
         let status = live.status();
         let seen = live.seen.lock();
         let mut server = record.config.clone();
+        let routing = self.routing();
+        if routing.serves(&server) {
+            server.proxy_port = routing.listener(&server.proxy_listener_id).map_or(0, |listener| listener.port);
+        }
         server.status = status as i32;
         server.data_path = self.home(&server.id).display().to_string();
         server.container_port = GAME_PORT.into();
@@ -532,7 +626,7 @@ impl Servers {
             server.cpu_cores = std::thread::available_parallelism().map_or(1, |cores| cores.get() as i32);
             server.cpu_percent = seen.usage.cpu_percent;
             server.memory_usage = seen.usage.memory as i64;
-            server.restart_needed = !seen.fingerprint.is_empty() && seen.fingerprint != fingerprint(record);
+            server.restart_needed = !seen.fingerprint.is_empty() && seen.fingerprint != fingerprint(record, &routing);
             if let Some(ping) = &seen.ping {
                 server.slp_available = true;
                 server.slp_latency_ms = ping.milliseconds;
@@ -571,6 +665,7 @@ impl Servers {
         if !UP.contains(&live.status()) {
             return Err(not_now("the server is not running"));
         }
+        self.rouse(id).await?;
         live.write(entry(chrono::Utc::now().timestamp_millis(), "command", "info", command.to_owned()));
         self.engine.input(&container(id), command).await.map_err(|error| {
             tracing::warn!("command for {id}: {error:#}");
@@ -645,9 +740,16 @@ impl Servers {
         };
         let new = settings::server_properties(&old, &record.config, &record.settings);
         folder.write("server.properties", new.as_bytes()).context("server.properties")?;
+        let routing = self.routing();
+        if matches!(record.config.mod_loader(), ModLoader::Paper | ModLoader::Folia | ModLoader::Purpur) {
+            proxy::tell_paper(&folder, &record.settings, routing.serves(&record.config))?;
+            if flag(&record.settings, "enableAutopause") {
+                forget_time(&folder)?;
+            }
+        }
         folder.write("eula.txt", b"eula=true\n").context("eula.txt")?;
 
-        let spec = self.spec(&record, &installed);
+        let spec = self.spec(&record, &installed, &routing);
         let started = Some(time(now()));
         self.accounts.db.with(|tx| {
             let mut kept = find(tx, id)?;
@@ -752,7 +854,7 @@ impl Servers {
         Ok(())
     }
 
-    fn spec(&self, record: &Record, installed: &Installed) -> Spec {
+    fn spec(&self, record: &Record, installed: &Installed, routing: &Routing) -> Spec {
         let (config, settings) = (&record.config, &record.settings);
         let mut command = vec!["java".to_owned()];
         command.extend(settings::java_arguments(config, settings, installed.java));
@@ -768,11 +870,13 @@ impl Servers {
         let overrides = config.docker_overrides.clone().unwrap_or_default();
         let mut environment = vec![format!("TZ={}", text(settings, "tz")), format!("HOME={HOME}")];
         environment.extend(overrides.environment.iter().map(|(name, value)| format!("{name}={value}")));
-        let mut ports = vec![Port { host: config.port as u16, container: GAME_PORT, udp: false }];
+        let mut ports =
+            vec![Port { host: config.port as u16, container: GAME_PORT, udp: false, local: routing.serves(config) }];
         ports.extend(config.additional_ports.iter().map(|port| Port {
             host: port.host_port as u16,
             container: port.container_port as u16,
             udp: port.protocol == ModuleProtocol::Udp as i32,
+            local: routing.config.enabled && is_page(port),
         }));
         Spec {
             name: container(&config.id),
@@ -792,7 +896,7 @@ impl Servers {
             ports,
             memory_mb: config.memory as u32,
             cpus: overrides.cpu_limit,
-            fingerprint: fingerprint(record),
+            fingerprint: fingerprint(record, routing),
         }
     }
 
@@ -902,7 +1006,18 @@ impl Servers {
         loop {
             let Ok(record) = self.find(&id) else { return };
             let address = SocketAddr::from((Ipv4Addr::LOCALHOST, record.config.port as u16));
-            let (usage, ping) = tokio::join!(self.engine.usage(&name), ping::ask(address));
+            if live.status() == Status::Paused {
+                // It does not answer, nor uses anything.
+                live.seen.lock().usage.cpu_percent = 0.0;
+                self.tire(&id, &record, &live).await;
+                tokio::time::sleep(LOOK).await;
+                continue;
+            }
+            let (usage, ping) = tokio::join!(self.engine.usage(&name), ping::ask(address, self.expects_header(&id)));
+            // The answer of one that froze meanwhile says nothing.
+            if live.status() == Status::Paused {
+                continue;
+            }
             quiet = if ping.is_ok() { 0 } else { quiet + 1 };
             match &ping {
                 Ok(_) if live.status() == Status::Starting => self.healthy(&id, &live, &[Status::Starting], true),
@@ -922,28 +1037,43 @@ impl Servers {
             if old {
                 self.measure(&record, &live).await;
             }
-            if flag(&record.settings, "enableAutostop") && live.status() == Status::Running {
-                let empty = {
-                    let mut seen = live.seen.lock();
-                    // What the game answers counts more than the console.
-                    if seen.ping.as_ref().is_some_and(|ping| ping.online > 0) {
-                        seen.empty = None;
-                    } else if seen.empty.is_none() && seen.players.is_empty() {
-                        seen.empty = Some((Instant::now(), true));
-                    }
-                    seen.empty
-                };
-                let over = empty.is_some_and(|(since, before)| {
-                    let key = if before { "autostopTimeoutEst" } else { "autostopTimeoutInit" };
-                    since.elapsed() > Duration::from_secs(number(&record.settings, key).max(60))
-                });
-                if over {
-                    live.say("info", "nobody is playing: stopping the server to save memory");
-                    self.act(&id, "Cubel", ServerActionKind::ServerStop, "nobody was playing");
-                    let _ = self.stop(&id);
+            {
+                let mut seen = live.seen.lock();
+                // What the game answers counts more than the console.
+                if seen.ping.as_ref().is_some_and(|ping| ping.online > 0) {
+                    seen.empty = None;
+                } else if seen.empty.is_none() && seen.players.is_empty() {
+                    seen.empty = Some((Instant::now(), true));
                 }
             }
+            self.tire(&id, &record, &live).await;
             tokio::time::sleep(LOOK).await;
+        }
+    }
+
+    /// Freeze or stop a server where nobody plays for a while.
+    async fn tire(self: &Arc<Self>, id: &str, record: &Record, live: &Live) {
+        let settings = &record.settings;
+        let Some((since, before)) = live.seen.lock().empty else { return };
+        let over = |name: &str| {
+            let key = format!("{name}Timeout{}", if before { "Est" } else { "Init" });
+            since.elapsed() > Duration::from_secs(number(settings, &key).max(60))
+        };
+        if !matches!(live.status(), Status::Running | Status::Paused) {
+            return;
+        }
+        if flag(settings, "enableAutostop") && over("autostop") {
+            live.say("info", "nobody is playing: stopping the server to save memory");
+            self.act(id, "Cubel", ServerActionKind::ServerStop, "nobody was playing");
+            let _ = self.stop(id);
+        } else if flag(settings, "enableAutopause")
+            && over("autopause")
+            // Only the proxy can wake it.
+            && self.routing().serves(&record.config)
+            && live.status() == Status::Running
+            && let Err(error) = self.pause(id, live).await
+        {
+            tracing::warn!("server {id} was not frozen: {error:#}");
         }
     }
 
@@ -987,7 +1117,8 @@ impl Servers {
             });
             return Ok(());
         }
-        if !live.turn(UP, Status::Stopping) {
+        let paused = live.turn(&[Status::Paused], Status::Stopping);
+        if !paused && !live.turn(UP, Status::Stopping) {
             return Err(not_now("the server is not running"));
         }
         let patience = Duration::from_secs(number(&record.settings, "stopDuration").clamp(5, 600));
@@ -995,6 +1126,12 @@ impl Servers {
         tokio::spawn(async move {
             let name = container(&id);
             live.say("info", "stopping the server");
+            if paused {
+                let _freezing = live.freezing.lock().await;
+                if let Err(error) = servers.engine.resume(&name).await {
+                    tracing::warn!("server {id}: {error:#}");
+                }
+            }
             let asked = servers.engine.input(&name, "stop").await;
             let patience = if asked.is_ok() { patience } else { Duration::ZERO };
             if tokio::time::timeout(patience, live.ended()).await.is_err() {
@@ -1070,6 +1207,9 @@ impl Servers {
             self.engine.remove(&job_name(&id)).await?;
             match self.engine.state(&container(&id)).await? {
                 Some(state) if state.running => {
+                    if state.paused {
+                        self.engine.resume(&container(&id)).await?;
+                    }
                     live.seen.lock().fingerprint = state.fingerprint;
                     live.status.send_replace(Status::Starting);
                     tokio::spawn(self.clone().follow(id, live));
@@ -1094,6 +1234,9 @@ impl Servers {
             if !DOWN.contains(&live.status()) && (installing || !record.config.detached) {
                 let _ = self.stop(&record.config.id);
                 waiting.push(live);
+            } else {
+                // Nobody could wake it.
+                self.rouse(&record.config.id).await?;
             }
         }
         for live in waiting {
@@ -1101,6 +1244,26 @@ impl Servers {
         }
         Ok(())
     }
+}
+
+/// Paper thinks that a server that was frozen has hung, and ends it.
+fn forget_time(files: &Rooted) -> anyhow::Result<()> {
+    use crate::leaves::{Format, set};
+    const FILE: &str = "spigot.yml";
+    match files.read(FILE, 4 << 20) {
+        Ok(raw) => {
+            let old = String::from_utf8(raw)?;
+            let (new, _) = set(Format::Yaml, &old, &[("settings.timeout-time".into(), "0".into())])?;
+            if new != old {
+                files.write(FILE, new.as_bytes())?;
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            files.write(FILE, b"settings:\n  timeout-time: 0\n")?;
+        }
+        Err(error) => return Err(error.into()),
+    }
+    Ok(())
 }
 
 /// The bytes of a folder, without following links.
@@ -1141,7 +1304,7 @@ mod tests {
         assert!(check(&mut server("b", 24454), &others).is_ok(), "one is TCP and the other UDP");
         assert!(check(&mut Server { additional_ports: vec![one], ..server("b", 25566) }, &others).is_err());
         assert!(check(&mut server("b", 80), &others).is_err());
-        assert_ne!(free_port(&others), Some(25565));
+        assert_ne!(free_port(&others, &Routing::default()), Some(25565));
     }
 
     #[test]

@@ -146,6 +146,7 @@ impl Servers {
         own.running.store(true, Relaxed);
         let _running = Running(own);
         let safety = matches!(order.reason, BackupReason::BeforeUpdate | BackupReason::BeforeRestore);
+        self.rouse(id).await?;
         let paused = if live.status() == Status::Running || live.status() == Status::Unhealthy {
             Some(self.pause_saving(id, live).await)
         } else {

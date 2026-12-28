@@ -44,13 +44,14 @@ async fn main() -> Result<()> {
     let engine: Arc<dyn Engine> = Arc::new(podman);
     let installer = Installer::new(engine.clone(), Arc::new(Versions::new()?))?;
     let packs = Packs::new(accounts.clone(), Catalog::new()?, config.data_dir.join("modpacks"))?;
-    let servers = Servers::new(accounts.clone(), engine, installer, packs, &config.data_dir);
+    let servers = Servers::new(accounts.clone(), engine, installer, packs, &config.data_dir)?;
     let transfers = Transfers::new(accounts.clone(), config.data_dir.join("transfers"))?;
     let tasks = Tasks::new(accounts.clone(), servers.clone())?;
-    let router = api::router(&accounts, &servers, &tasks, &transfers);
+    let (router, proxy) = api::router(&accounts, &servers, &tasks, &transfers, config.listen.port());
     // Before the servers, to hear what happens to them.
     tasks.begin();
     servers.resume().await?;
+    proxy.begin().await;
     tokio::spawn({
         let servers = servers.clone();
         async move {

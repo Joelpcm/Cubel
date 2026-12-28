@@ -38,6 +38,8 @@ pub struct Port {
     pub host: u16,
     pub container: u16,
     pub udp: bool,
+    /// Only this machine can connect to it.
+    pub local: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +70,7 @@ pub struct Spec {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct State {
     pub running: bool,
+    pub paused: bool,
     pub exit_code: i64,
     pub out_of_memory: bool,
     pub fingerprint: String,
@@ -95,6 +98,9 @@ pub trait Engine: Send + Sync {
     async fn input(&self, name: &str, line: &str) -> Result<()>;
     /// Ask it to end, and kill it if it did not after `grace`.
     async fn stop(&self, name: &str, grace: Duration) -> Result<()>;
+    /// Freeze it: it stays in memory without using any processor.
+    async fn pause(&self, name: &str) -> Result<()>;
+    async fn resume(&self, name: &str) -> Result<()>;
     async fn remove(&self, name: &str) -> Result<()>;
     /// The last lines and those to come, until it ends.
     fn lines(&self, name: &str, tail: u32) -> Lines;
@@ -157,7 +163,8 @@ fn body(spec: &Spec) -> ContainerCreateBody {
     let key = |port: &Port| format!("{}/{}", port.container, if port.udp { "udp" } else { "tcp" });
     let mut bindings: HashMap<String, Option<Vec<PortBinding>>> = HashMap::new();
     for port in &spec.ports {
-        let binding = PortBinding { host_ip: None, host_port: Some(port.host.to_string()) };
+        let binding =
+            PortBinding { host_ip: port.local.then(|| "127.0.0.1".into()), host_port: Some(port.host.to_string()) };
         bindings.entry(key(port)).or_default().get_or_insert_default().push(binding);
     }
     let memory = i64::from(spec.memory_mb) << 20;
@@ -227,7 +234,8 @@ impl Engine for Podman {
         let state = info.state.unwrap_or_default();
         let labels = info.config.and_then(|config| config.labels).unwrap_or_default();
         Ok(Some(State {
-            running: state.running.unwrap_or_default(),
+            running: state.running.unwrap_or_default() || state.paused.unwrap_or_default(),
+            paused: state.paused.unwrap_or_default(),
             exit_code: state.exit_code.unwrap_or_default(),
             out_of_memory: state.oom_killed.unwrap_or_default(),
             fingerprint: labels.get(LABEL).cloned().unwrap_or_default(),
@@ -262,6 +270,14 @@ impl Engine for Podman {
         let api = self.api.clone().with_timeout(grace + Duration::from_secs(60));
         existing(api.stop_container(name, Some(options)).await)?;
         Ok(())
+    }
+
+    async fn pause(&self, name: &str) -> Result<()> {
+        Ok(self.api.pause_container(name).await?)
+    }
+
+    async fn resume(&self, name: &str) -> Result<()> {
+        Ok(self.api.unpause_container(name).await?)
     }
 
     async fn remove(&self, name: &str) -> Result<()> {

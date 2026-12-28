@@ -11,6 +11,7 @@ use cubel::{
     engine::{Engine, Lines, Spec, State, Usage},
     install::Installer,
     packs::Packs,
+    proxy::Proxy,
     servers::Servers,
     tasks::Tasks,
     transfers::Transfers,
@@ -21,7 +22,10 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     net::SocketAddr,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
     time::Duration,
 };
 use tokio::sync::watch;
@@ -42,6 +46,7 @@ pub struct Fake(Mutex<HashMap<String, Container>>);
 struct Container {
     spec: Spec,
     lines: watch::Sender<(Vec<String>, Option<i64>)>,
+    paused: Arc<AtomicBool>,
 }
 
 impl Fake {
@@ -69,7 +74,7 @@ impl Engine for Fake {
     }
 
     async fn run(&self, spec: &Spec) -> anyhow::Result<()> {
-        let container = Container { spec: spec.clone(), lines: watch::Sender::default() };
+        let container = Container { spec: spec.clone(), lines: watch::Sender::default(), paused: Arc::default() };
         self.0.lock().unwrap().insert(spec.name.clone(), container);
         Ok(())
     }
@@ -79,6 +84,7 @@ impl Engine for Fake {
             let code = container.lines.borrow().1;
             State {
                 running: code.is_none(),
+                paused: container.paused.load(Relaxed),
                 exit_code: code.unwrap_or_default(),
                 out_of_memory: false,
                 fingerprint: container.spec.fingerprint,
@@ -96,6 +102,16 @@ impl Engine for Fake {
 
     async fn stop(&self, name: &str, _: Duration) -> anyhow::Result<()> {
         self.ends(name, 137);
+        Ok(())
+    }
+
+    async fn pause(&self, name: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.get(name)?.paused.swap(true, Relaxed), "it was frozen");
+        Ok(())
+    }
+
+    async fn resume(&self, name: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(self.get(name)?.paused.swap(false, Relaxed), "it was not frozen");
         Ok(())
     }
 
@@ -128,6 +144,7 @@ pub struct Panel {
     pub engine: Arc<Fake>,
     pub servers: Arc<Servers>,
     pub folder: tempfile::TempDir,
+    pub proxy: Arc<Proxy>,
 }
 
 pub const PASSWORD: &str = "correct horse";
@@ -149,12 +166,14 @@ impl Panel {
         let installer = Installer::new(engine.clone(), Arc::new(Versions::at(mojang).unwrap())).unwrap();
         let catalog = Catalog::at(&format!("{catalog}/modrinth"), &format!("{catalog}/curseforge")).unwrap();
         let packs = Packs::new(accounts.clone(), catalog, folder.path().join("modpacks")).unwrap();
-        let servers = Servers::new(accounts.clone(), engine.clone(), installer, packs, folder.path());
+        let servers = Servers::new(accounts.clone(), engine.clone(), installer, packs, folder.path()).unwrap();
         let transfers = Transfers::new(accounts.clone(), folder.path().join("transfers")).unwrap();
         let tasks = Tasks::new(accounts.clone(), servers.clone()).unwrap();
         tasks.begin();
-        let url = serve(api::router(&accounts, &servers, &tasks, &transfers)).await;
-        Self { url, accounts, engine, servers, folder }
+        let (web, proxy) = api::router(&accounts, &servers, &tasks, &transfers, 8080);
+        proxy.begin().await;
+        let url = serve(web).await;
+        Self { url, accounts, engine, servers, folder, proxy }
     }
 
     pub async fn call_from(&self, address: &str, token: &str, method: &str, body: Value) -> (u16, Value) {

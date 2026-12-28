@@ -1,5 +1,6 @@
 //! The question that the list of servers of the game asks.
 
+use crate::wire;
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::Value;
@@ -63,14 +64,6 @@ struct Version {
     protocol: i32,
 }
 
-fn write_number(out: &mut Vec<u8>, mut number: u32) {
-    while number >= 0x80 {
-        out.push(number as u8 | 0x80);
-        number >>= 7;
-    }
-    out.push(number as u8);
-}
-
 async fn read_number(stream: &mut TcpStream) -> Result<usize> {
     let mut number = 0;
     for place in 0..5 {
@@ -83,23 +76,19 @@ async fn read_number(stream: &mut TcpStream) -> Result<usize> {
     anyhow::bail!("that number does not end")
 }
 
-/// Ask a server who is playing in it.
-pub async fn ask(address: SocketAddr) -> Result<Answer> {
-    timeout(PATIENCE, talk(address)).await.context("it does not answer")?
+/// Ask a server who is playing in it. Some expect to be told first who is
+/// behind the proxy: here, nobody.
+pub async fn ask(address: SocketAddr, header: bool) -> Result<Answer> {
+    timeout(PATIENCE, talk(address, header)).await.context("it does not answer")?
 }
 
-async fn talk(address: SocketAddr) -> Result<Answer> {
+async fn talk(address: SocketAddr, header: bool) -> Result<Answer> {
     let mut stream = TcpStream::connect(address).await?;
-    let host = b"localhost";
-    let mut hello = vec![0];
-    write_number(&mut hello, u32::MAX);
-    write_number(&mut hello, host.len() as u32);
-    hello.extend(host);
-    hello.extend(address.port().to_be_bytes());
-    hello.push(1);
-    let mut message = Vec::new();
-    write_number(&mut message, hello.len() as u32);
-    message.extend(hello);
+    if header {
+        stream.write_all(&wire::proxy_header(None, address)).await?;
+    }
+    let hello = wire::Hello { protocol: -1, host: "localhost".into(), port: address.port(), next: 1 };
+    let mut message = hello.write();
     message.extend([1, 0]);
     let asked = Instant::now();
     stream.write_all(&message).await?;

@@ -3,7 +3,7 @@ title: Moving a Server to Cubel
 description: Create a server from the files of an existing one
 ---
 
-Compress the folder of your server as `.zip` or `.tar.gz`, with the server stopped. In Cubel, press **Create server**, choose **Existing server** and select the file.
+Compress the folder of your server as `.zip` or `.tar.gz`, with the server stopped. In Cubel, press **Create server**, choose **A server I have** and select the file.
 
 Cubel finds out the Minecraft version, the mod loader and its version, the world, the mods and the plugins. Check that they are right before creating the server: Cubel warns you about anything it could not find out.
 

@@ -252,7 +252,7 @@ async fn real_servers_start_obey_and_stop() {
                 "{one}: {:?}, Java {}, {} MB, {:.0} %, ping {} {}, {} TPS of {} ms, heap {:.0} MB",
                 began.elapsed(),
                 shown.java_version,
-                shown.memory_usage >> 20,
+                shown.memory_usage,
                 shown.cpu_percent,
                 shown.slp_available,
                 shown.server_version,

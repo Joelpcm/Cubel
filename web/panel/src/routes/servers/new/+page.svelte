@@ -1251,6 +1251,10 @@
 						<p class="rounded-md bg-muted/50 px-2.5 py-1.5 text-[11px] text-muted-foreground">
 							Add a hostname so players can join through the proxy
 						</p>
+					{:else if !formData.acceptEula}
+						<p class="rounded-md bg-muted/50 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+							Accept the Minecraft EULA at the end of the page to create it
+						</p>
 					{/if}
 
 					{@render createButton(true)}

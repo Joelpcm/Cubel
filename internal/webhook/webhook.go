@@ -137,8 +137,7 @@ func deliverOnce(ctx context.Context, cfg Config, payload *Payload) Result {
 		req.Header.Set(k, v)
 	}
 
-	client := &http.Client{Timeout: timeout}
-	resp, err := client.Do(req)
+	resp, err := newClient(timeout).Do(req)
 	result.DurationMs = time.Since(start).Milliseconds()
 	if err != nil {
 		result.ErrorMessage = err.Error()

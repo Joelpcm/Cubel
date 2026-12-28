@@ -9,6 +9,7 @@ use cubel::{
     engine::{Engine, Lines, Spec, State, Usage},
     install::Installer,
     servers::Servers,
+    transfers::Transfers,
     versions::Versions,
 };
 use futures_util::StreamExt;
@@ -142,8 +143,9 @@ impl Panel {
         let engine = Arc::new(Fake::default());
         let folder = tempfile::tempdir().unwrap();
         let installer = Installer::new(engine.clone(), Arc::new(Versions::at(mojang).unwrap())).unwrap();
-        let servers = Servers::new(accounts.clone(), engine.clone(), installer, folder.path().into());
-        let url = serve(api::router(&accounts, &servers)).await;
+        let servers = Servers::new(accounts.clone(), engine.clone(), installer, folder.path().join("servers"));
+        let transfers = Transfers::new(accounts.clone(), folder.path().join("transfers")).unwrap();
+        let url = serve(api::router(&accounts, &servers, &transfers)).await;
         Self { url, accounts, engine, servers, folder }
     }
 

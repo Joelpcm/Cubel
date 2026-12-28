@@ -22,14 +22,6 @@ service UploadService {
     };
   }
 
-  // Upload a single chunk
-  rpc UploadChunk(UploadChunkRequest) returns (UploadChunkResponse) {
-    option (cubel.options.v1.perm) = {
-      resource: RESOURCE_TYPE_UPLOADS
-      action: ACTION_TYPE_CREATE
-    };
-  }
-
   // Cancel upload and cleanup
   rpc CancelUpload(CancelUploadRequest) returns (CancelUploadResponse) {
     option (cubel.options.v1.perm) = {
@@ -68,23 +60,6 @@ message GetUploadStatusResponse {
   int32 total_chunks = 5;
   repeated int32 missing_chunks = 6;
   bool completed = 7;
-}
-
-// Single chunk upload
-message UploadChunkRequest {
-  string session_id = 1;
-  int32 chunk_index = 2;
-  bytes data = 3;
-}
-
-// Chunk upload result
-message UploadChunkResponse {
-  reserved 5;
-  reserved "temp_path";
-  string session_id = 1;
-  int64 bytes_received = 2;
-  int32 chunks_received = 3;
-  bool completed = 4;
 }
 
 // Cancel upload request

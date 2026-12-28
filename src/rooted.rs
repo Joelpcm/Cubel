@@ -72,6 +72,82 @@ impl Rooted {
         entries.map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned())).collect()
     }
 
+    /// What is in a folder, without following links.
+    pub fn entries(&self, path: &str) -> io::Result<Vec<Entry>> {
+        let path = relative(path)?;
+        let entries = if path.as_os_str().is_empty() { self.dir.entries()? } else { self.dir.read_dir(path)? };
+        let mut found = Vec::new();
+        for entry in entries {
+            let entry = entry?;
+            // It may disappear meanwhile: the server is alive.
+            let Ok(meta) = entry.metadata() else { continue };
+            let modified = meta.modified().ok().and_then(|at| at.into_std().duration_since(std::time::UNIX_EPOCH).ok());
+            found.push(Entry {
+                name: entry.file_name().to_string_lossy().into_owned(),
+                folder: meta.is_dir(),
+                file: meta.is_file(),
+                size: meta.len(),
+                modified: modified.map_or(0, |at| at.as_secs() as i64),
+            });
+        }
+        found.sort_by_key(|entry| (!entry.folder, entry.name.to_lowercase()));
+        Ok(found)
+    }
+
+    pub fn is_folder(&self, path: &str) -> bool {
+        relative(path).is_ok_and(|path| {
+            path.as_os_str().is_empty() || self.dir.symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+        })
+    }
+
+    pub fn create_folder(&self, path: &str) -> io::Result<()> {
+        let path = relative(path)?;
+        if path.as_os_str().is_empty() { Ok(()) } else { self.dir.create_dir_all(path) }
+    }
+
+    /// Everything inside a path, itself included: first each folder and then
+    /// what it has. Links and other rarities are left out.
+    pub fn walk(&self, path: &str, visit: &mut dyn FnMut(&str, bool) -> io::Result<()>) -> io::Result<()> {
+        if !self.is_folder(path) {
+            // `reader` refuses what is not a file.
+            self.reader(path)?;
+            return visit(path, false);
+        }
+        visit(path, true)?;
+        for entry in self.entries(path)? {
+            let inside = join(path, &entry.name);
+            if entry.folder {
+                self.walk(&inside, visit)?;
+            } else if entry.file {
+                visit(&inside, false)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Copy a file, or a folder with what it has.
+    pub fn copy(&self, from: &str, to: &str) -> io::Result<()> {
+        let (source, target) = (relative(from)?, relative(to)?);
+        if target.starts_with(&source) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "a folder cannot be copied into itself"));
+        }
+        if self.dir.symlink_metadata(&target).is_ok() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        self.walk(from, &mut |path, folder| {
+            let rest = relative(path)?;
+            let rest = rest.strip_prefix(&source).map_err(io::Error::other)?;
+            let target = if rest.as_os_str().is_empty() { target.clone() } else { target.join(rest) };
+            let target = target.to_string_lossy();
+            if folder {
+                return self.create_folder(&target);
+            }
+            let mut copy = self.create(&target)?;
+            io::copy(&mut self.reader(path)?, &mut copy)?;
+            copy.finish()
+        })
+    }
+
     pub fn is_file(&self, path: &str) -> bool {
         self.reader(path).is_ok()
     }
@@ -96,6 +172,22 @@ impl Rooted {
         }
         self.dir.rename(relative(from)?, &self.dir, to)
     }
+}
+
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub name: String,
+    pub folder: bool,
+    pub file: bool,
+    pub size: u64,
+    /// Seconds since 1970.
+    pub modified: i64,
+}
+
+/// A path inside a folder.
+pub fn join(folder: &str, name: &str) -> String {
+    let folder = folder.trim_matches('/');
+    if folder.is_empty() || folder == "." { name.to_owned() } else { format!("{folder}/{name}") }
 }
 
 pub struct Unfinished {
@@ -198,6 +290,20 @@ mod tests {
         assert!(!secret.join("new").exists());
         let left = fs::read_dir(base.path().join("server")).unwrap().flatten();
         assert!(left.into_iter().all(|entry| !entry.file_name().to_string_lossy().ends_with("cubel-tmp")));
+    }
+
+    #[test]
+    fn copies_folders_without_their_links() {
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir_all(root.path().join("a/b")).unwrap();
+        fs::write(root.path().join("a/b/c.txt"), "hi").unwrap();
+        symlink("/etc/passwd", root.path().join("a/link")).unwrap();
+        let rooted = Rooted::open(root.path()).unwrap();
+        rooted.copy("a", "/x/y").unwrap();
+        assert_eq!(rooted.read("x/y/b/c.txt", 10).unwrap(), b"hi");
+        assert_eq!(rooted.list("x/y").unwrap(), ["b"]);
+        assert!(rooted.copy("a", "a/b/d").is_err() && rooted.copy("a", "x").is_err());
+        assert!(rooted.copy("a/link", "passwd").is_err() && rooted.copy("a", "../out").is_err());
     }
 
     #[test]

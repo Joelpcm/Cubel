@@ -125,14 +125,6 @@ service FileService {
       action: ACTION_TYPE_UPDATE
     };
   }
-  // Browse inside a running container one directory at a time
-  rpc ListContainerFiles(ListContainerFilesRequest) returns (ListContainerFilesResponse) {
-    option (cubel.options.v1.perm) = {
-      resource: RESOURCE_TYPE_FILES
-      action: ACTION_TYPE_READ
-      object_id_field: "server_id"
-    };
-  }
 }
 
 // File metadata and tree
@@ -328,19 +320,6 @@ message ListHostFilesRequest {
 
 // Host directory contents, one level deep
 message ListHostFilesResponse {
-  string path = 1; // Absolute directory that was listed
-  repeated FileInfo files = 2;
-}
-
-// Container directory to list
-message ListContainerFilesRequest {
-  string server_id = 1; // Owning server, empty for global modules
-  string module_id = 2; // Module container instead of the server's
-  string path = 3; // Absolute container directory, empty means /
-}
-
-// Container directory contents, one level deep
-message ListContainerFilesResponse {
   string path = 1; // Absolute directory that was listed
   repeated FileInfo files = 2;
 }

@@ -38,6 +38,7 @@ cap-std = "4.0.3"
 chrono = "0.4.46"
 cubel-proto = { path = "crates/proto" }
 digest = { version = "0.11", features = ["alloc"] }
+flate2 = "1"
 futures-util = "0.3"
 hex = "0.4.3"
 md-5 = "0.11"
@@ -52,9 +53,13 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha1 = "0.11"
 sha2 = "0.11"
+tar = "0.4"
 tokio = { version = "1.55.0", features = ["full"] }
+tokio-util = { version = "0.7", features = ["io"] }
+toml = "1"
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

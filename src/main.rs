@@ -7,6 +7,7 @@ use cubel::{
     engine::{self, Engine, Podman},
     install::Installer,
     servers::Servers,
+    transfers::Transfers,
     versions::Versions,
 };
 use std::{net::SocketAddr, os::unix::fs::DirBuilderExt, sync::Arc};
@@ -38,7 +39,8 @@ async fn main() -> Result<()> {
     let engine: Arc<dyn Engine> = Arc::new(podman);
     let installer = Installer::new(engine.clone(), Arc::new(Versions::new()?))?;
     let servers = Servers::new(accounts.clone(), engine, installer, config.data_dir.join("servers"));
-    let router = api::router(&accounts, &servers);
+    let transfers = Transfers::new(accounts.clone(), config.data_dir.join("transfers"))?;
+    let router = api::router(&accounts, &servers, &transfers);
     servers.resume().await?;
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     tracing::info!("listening on http://{}", config.listen);

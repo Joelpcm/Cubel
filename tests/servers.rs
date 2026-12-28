@@ -74,7 +74,7 @@ async fn a_server_is_installed_started_commanded_and_stopped() {
     let server = wait(&panel, &admin, &id, "STARTING").await;
     assert_eq!(server["javaVersion"], 17, "the one after the 16 that Mojang asks for");
 
-    let home = panel.folder.path().join(&id);
+    let home = panel.servers.home(&id);
     assert_eq!(std::fs::read_to_string(home.join("server.jar")).unwrap(), "game");
     assert_eq!(std::fs::read_to_string(home.join("eula.txt")).unwrap(), "eula=true\n");
     assert!(std::fs::read_to_string(home.join("server.properties")).unwrap().contains("max-players=5\n"));
@@ -117,7 +117,7 @@ async fn nothing_starts_without_the_licence_or_with_another_file() {
     assert_eq!(panel.no(&admin, "ServerService/StartServer", json!({ "id": id })).await, "failed_precondition");
     let id = create(&panel, &admin, json!({ "mcVersion": "1.0", "startImmediately": true })).await;
     wait(&panel, &admin, &id, "ERROR").await;
-    assert_eq!(std::fs::read_dir(panel.folder.path().join(&id)).unwrap().count(), 0, "nothing is left halfway");
+    assert_eq!(std::fs::read_dir(panel.servers.home(&id)).unwrap().count(), 0, "nothing is left halfway");
     for wrong in [
         json!({ "name": "", "mcVersion": "1.21.4" }),
         json!({ "name": "a", "mcVersion": "9.9" }),
@@ -126,7 +126,7 @@ async fn nothing_starts_without_the_licence_or_with_another_file() {
     ] {
         assert_eq!(panel.no(&admin, "ServerService/CreateServer", wrong).await, "invalid_argument");
     }
-    let folders = std::fs::read_dir(panel.folder.path()).unwrap().count();
+    let folders = std::fs::read_dir(panel.folder.path().join("servers")).unwrap().count();
     assert_eq!(folders, 2, "those refused leave no folder");
 }
 
@@ -244,7 +244,7 @@ async fn the_panel_takes_up_the_servers_that_went_on() {
         panel.accounts.clone(),
         panel.engine.clone(),
         installer.unwrap(),
-        panel.folder.path().into(),
+        panel.folder.path().join("servers"),
     );
     again.resume().await.unwrap();
     assert_eq!(again.status(&id), cubel::proto::ServerStatus::Starting);

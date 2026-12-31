@@ -152,6 +152,21 @@ async fn web_pages_go_by_their_name() {
 }
 
 #[tokio::test]
+async fn it_says_which_ports_answer_from_outside() {
+    let (panel, admin, port) = panel().await;
+    // Nowhere, so that the first look does not find anything.
+    panel.proxy.lives_at("").await;
+    let look = async || {
+        let seen = panel.ok(&admin, "ProxyService/GetNetworkTopology", json!({})).await;
+        (seen["openPorts"].clone(), seen["closedPorts"].clone())
+    };
+    assert_eq!(look().await, (Value::Null, Value::Null));
+    panel.proxy.lives_at("127.0.0.1").await;
+    assert_eq!(panel.proxy.look().await, (vec![port], vec![]));
+    assert_eq!(look().await, (json!([port]), Value::Null));
+}
+
+#[tokio::test]
 async fn the_proxy_takes_the_port_of_the_first_server() {
     let panel = Panel::with(Default::default(), &mojang().await).await;
     let admin = panel.admin().await;

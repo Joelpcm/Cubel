@@ -17,7 +17,7 @@ It is encrypted, but with a certificate that Cubel made and the browser does not
 
 ### How do my friends join from outside?
 
-Forward the port of the server in your router to the machine of Cubel. The **Network** page shows the addresses and checks what it can. If you cannot open ports, add the **playit.gg** module to the server.
+Forward the port of the server in your router to the machine of Cubel. The **Network** page shows the addresses and, in **Router**, which ports answer from your public address. *Not checked* means that your router does not allow that test, or that the server is off. If you cannot open ports, add the **playit.gg** module to the server.
 
 For several servers with one port, see [One Address for All Servers](/guides/proxy/).
 

@@ -455,7 +455,7 @@
 					{:else if selection.kind === 'internet'}
 						<InternetInspector publicIp={topology.publicIp} onBack={backToOverview} />
 					{:else if selection.kind === 'router'}
-						<RouterInspector gatewayIp={topology.gatewayIp} onBack={backToOverview} />
+						<RouterInspector {topology} onBack={backToOverview} />
 					{:else if selection.kind === 'listener' && selectedListener}
 						<ListenerInspector
 							target={selectedListener}

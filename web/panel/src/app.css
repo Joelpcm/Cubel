@@ -225,6 +225,11 @@ html:not(.dark) :is([data-slot='input'], [data-slot='textarea'], [data-slot='sel
 	stroke: var(--status-ok);
 }
 
+.topology-flow .topo-edge-bad .svelte-flow__edge-path {
+	stroke: var(--status-danger);
+	stroke-dasharray: 5 4;
+}
+
 .topology-flow .topo-edge-busy .svelte-flow__edge-path {
 	stroke: var(--status-busy);
 }

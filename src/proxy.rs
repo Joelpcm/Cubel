@@ -10,6 +10,7 @@ use crate::{
     servers::{self, DOWN, Record, Servers},
     settings::{Settings, flag, text},
     tls::{self, Stream, Tls},
+    way::{Door, Way},
     wire::{self, Client, Hello, Kind, Reader},
 };
 use anyhow::{Context, ensure};
@@ -117,6 +118,7 @@ pub struct Proxy {
     from: Arc<Mutex<HashMap<IpAddr, usize>>>,
     changing: tokio::sync::Mutex<()>,
     public: tokio::sync::Mutex<Option<(Instant, String)>>,
+    way: Way,
 }
 
 fn wrong(what: impl Into<String>) -> Error {
@@ -167,6 +169,7 @@ impl Proxy {
             from: Arc::default(),
             changing: Default::default(),
             public: Default::default(),
+            way: Way::default(),
         })
     }
 
@@ -279,6 +282,37 @@ impl Proxy {
             *known = Some((Instant::now(), found));
         }
         known.as_ref().map(|(_, ip)| ip.clone()).unwrap_or_default()
+    }
+
+    /// Where players come in now. Only what answers can be tried.
+    fn doors(&self) -> Vec<Door> {
+        let routing = self.servers.routing();
+        let open: Vec<Door> =
+            self.open.lock().values().filter_map(|open| open.port.try_into().ok()).map(Door::Proxy).collect();
+        let own = self.servers.list().unwrap_or_default().into_iter().map(|record| record.config).filter(|config| {
+            let on = matches!(self.servers.status(&config.id), Status::Running | Status::Unhealthy);
+            on && !routing.serves(config)
+        });
+        open.into_iter().chain(own.filter_map(|config| config.port.try_into().ok()).map(Door::Server)).collect()
+    }
+
+    /// The ports that the router lets through, and those that it does not.
+    pub async fn look(&self) -> (Vec<u16>, Vec<u16>) {
+        let (house, doors) = (self.public_ip().await, self.doors());
+        self.way.look(&house, &doors).await;
+        self.way.known(&doors)
+    }
+
+    /// The same as far as it is known; what is missing will be soon.
+    pub fn glance(self: &Arc<Self>) -> (Vec<u16>, Vec<u16>) {
+        let proxy = self.clone();
+        tokio::spawn(async move { proxy.look().await });
+        self.way.known(&self.doors())
+    }
+
+    /// Where the house is, without asking.
+    pub async fn lives_at(&self, address: &str) {
+        *self.public.lock().await = Some((Instant::now(), address.to_owned()));
     }
 
     /// Change what the proxy does. If a port cannot be opened, nothing changes.
@@ -456,6 +490,10 @@ impl Proxy {
         address: SocketAddr,
     ) -> anyhow::Result<()> {
         let hello = timeout(PATIENCE, client.hello()).await??;
+        if let Some(word) = self.way.answer(&hello) {
+            client.write_all(&wire::text_packet(0, word)).await?;
+            return client.shutdown().await.map_err(Into::into);
+        }
         let all = self.servers.list()?;
         let name = tidy(hello.name());
         let here = |record: &&Record| {

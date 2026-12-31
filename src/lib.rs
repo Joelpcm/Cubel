@@ -46,6 +46,7 @@ pub mod tasks;
 pub mod tls;
 pub mod transfers;
 pub mod versions;
+pub mod way;
 pub mod web;
 pub mod wire;
 

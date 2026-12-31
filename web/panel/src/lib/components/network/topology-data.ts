@@ -58,6 +58,7 @@ export interface InternetNodeData extends Record<string, unknown>, ActiveFlag {
 
 export interface RouterNodeData extends Record<string, unknown>, ActiveFlag {
 	gatewayIp: string;
+	stateClass: string;
 	selection: Selection;
 }
 
@@ -371,8 +372,13 @@ export function buildGraph(
 	// Group hostnames per service for the route column
 	const services = groupServices(topology.reservations, topology.routes);
 
-	const anyActive = topology.proxyEnabled && running;
-	const trunkCls = anyActive ? 'topo-edge-ok' : 'topo-edge-idle';
+	// Through the router only what was seen to answer is fine
+	const doorClass = (port: number, transport = 'tcp') => {
+		if (transport !== 'tcp') return 'topo-edge-idle';
+		if (topology.openPorts.includes(port)) return 'topo-edge-ok';
+		return topology.closedPorts.includes(port) ? 'topo-edge-bad' : 'topo-edge-idle';
+	};
+	const trunkCls = topology.openPorts.length > 0 ? 'topo-edge-ok' : 'topo-edge-idle';
 
 	// Internet and router entry nodes
 	addNode('internet', 'internet', 0, HEIGHTS.internet, 0, {
@@ -381,6 +387,7 @@ export function buildGraph(
 	} satisfies InternetNodeData);
 	addNode('router', 'router', 1, HEIGHTS.router, 0, {
 		gatewayIp: topology.gatewayIp,
+		stateClass: topology.closedPorts.length > 0 ? 'topo-edge-bad' : trunkCls,
 		selection: { kind: 'router' }
 	} satisfies RouterNodeData);
 	addEdge('internet', 'router', trunkCls, false);
@@ -550,9 +557,8 @@ export function buildGraph(
 				selection: rowId ? { kind: 'listener', id: rowId } : { kind: 'overview' }
 			} satisfies ListenerNodeData
 		);
-		const cls =
-			entry.enabled && topology.proxyEnabled && running ? 'topo-edge-ok' : 'topo-edge-idle';
-		addEdge('router', entry.id, cls, false);
+		const open = entry.enabled && topology.proxyEnabled && running;
+		addEdge('router', entry.id, open ? doorClass(entry.port) : 'topo-edge-idle', false);
 	}
 
 	// Append add-listener action node to listener column
@@ -682,7 +688,7 @@ export function buildGraph(
 			live,
 			selection: { kind: 'entry', port: res.port, transport }
 		} satisfies EntryNodeData);
-		addEdge('router', id, cls, false);
+		addEdge('router', id, live ? doorClass(res.port, transport) : 'topo-edge-idle', false);
 		const backend = targetBackend(res.ownerKind, res.ownerId, 1);
 		addEdge(id, backend, cls, false);
 	}

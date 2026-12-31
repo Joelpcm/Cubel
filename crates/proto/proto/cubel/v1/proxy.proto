@@ -146,6 +146,10 @@ message GetNetworkTopologyResponse {
   string lan_ip = 9;
   // Default gateway the host routes through
   string gateway_ip = 10;
+  // TCP ports that answered at the public address
+  repeated int32 open_ports = 11;
+  // TCP ports that did not, although others did. The rest are unknown
+  repeated int32 closed_ports = 12;
 }
 
 // Active proxy connection

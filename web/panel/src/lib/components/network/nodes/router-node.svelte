@@ -5,6 +5,12 @@
 
 	let { data }: NodeProps = $props();
 	let d = $derived(data as RouterNodeData);
+
+	const STATES: Record<string, [string, string]> = {
+		'topo-edge-ok': ['bg-status-ok', 'Lets players through'],
+		'topo-edge-bad': ['bg-status-danger', 'Some ports are closed']
+	};
+	let shown = $derived(STATES[d.stateClass] ?? ['bg-status-idle', 'Not checked']);
 </script>
 
 <div
@@ -15,6 +21,8 @@
 	<div class="flex items-center gap-2">
 		<Router class="size-4 shrink-0 text-primary" />
 		<p class="min-w-0 flex-1 truncate text-xs font-medium">Router</p>
+		<span class="size-2 shrink-0 rounded-full {shown[0]}" title={shown[1]}></span>
+		<span class="sr-only">{shown[1]}</span>
 	</div>
 	<div class="mt-1 flex items-center gap-2 pl-6">
 		<span class="text-[11px] text-muted-foreground">gateway</span>

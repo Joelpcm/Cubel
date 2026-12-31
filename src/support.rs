@@ -407,8 +407,17 @@ impl Support {
         match proxy.public_ip().await.as_str() {
             "" => Found::new(Severity::Warn, "It could not be found out")
                 .fix("Check that this machine has Internet and that its DNS answers."),
-            ip => Found::pass(format!("The Internet sees {ip}"))
-                .fix("For friends to connect from outside, the router must send the port of the game to this machine."),
+            ip => {
+                let (_, closed) = proxy.look().await;
+                if closed.is_empty() {
+                    return Found::pass(format!("The Internet sees {ip}")).fix(
+                        "For friends to connect from outside, the router must send the port of the game to this machine.",
+                    );
+                }
+                let closed = closed.iter().map(u16::to_string).collect::<Vec<_>>().join(", ");
+                Found::new(Severity::Warn, format!("The router does not let these ports through: {closed}"))
+                    .fix("Add a rule in the router that sends them, as TCP, to this machine.")
+            }
         }
     }
 

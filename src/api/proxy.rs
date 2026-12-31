@@ -365,7 +365,11 @@ impl Api {
             owner_id: route.owner_id.clone(),
             detail: route.port_name.clone(),
         }));
+        let (open, closed) = proxy.glance();
+        let numbers = |ports: Vec<u16>| ports.into_iter().map(Into::into).collect();
         Ok(GetNetworkTopologyResponse {
+            open_ports: numbers(open),
+            closed_ports: numbers(closed),
             proxy_enabled: routing.config.enabled,
             proxy_running: routing.listeners.iter().any(|listener| proxy.is_open(&listener.id)),
             panel_port: proxy.panel.into(),
